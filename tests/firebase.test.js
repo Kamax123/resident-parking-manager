@@ -40,6 +40,8 @@ test('Firebase Spark configuration enforces privacy, zero analytics, no Cloud Fu
 
   const rules = fs.readFileSync(path.join(ROOT_DIR, 'firestore.rules'), 'utf8');
   assert.match(rules, /request\.auth\s*!=\s*null/);
+  assert.match(rules, /request\.auth\.uid\s*==\s*'[A-Za-z0-9]+'/);
+  assert.match(rules, /keys\(\)\.hasOnly/);
   assert.match(rules, /allow read, write:\s*if false;/);
 
   // Ensure self-hosted Firebase SDK bundle exists and contains zero Google Analytics endpoints

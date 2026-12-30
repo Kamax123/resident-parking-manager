@@ -1,101 +1,198 @@
 rules_version = '2';
 
+// Assumed Data Model:
+// - Collection config/layoutOverrides (admin-only doc) -> fields: spotLabels (map, optional), spotOwners (map, optional)
+// - Collection apartmentSettings (ID: aptId, 1..16 chars) -> fields: apartmentId (string 1..16, == aptId), defaultSpotId (string 1..16), updatedAt (int > 0)
+// - Collection availabilityWindows (auto ID) -> fields: spotId (string 1..16), ownerApt (string 1..16), startMs (int > 0), endMs (int > startMs, <= 30d), note (string <= 80), status ('active'|'cancelled'), createdAt (int > 0), expireAt (timestamp)
+// - Collection requests (auto ID) -> fields: requesterApt (string 1..16), startMs (int > 0), endMs (int > startMs, <= 30d), note (string <= 80), status ('open'|'filled'|'cancelled'), filledByBookingId (null or string 1..64), createdAt (int > 0), expireAt (timestamp)
+// - Collection bookings (auto ID) -> fields: spotId (string 1..16), lenderApt (string 1..16), borrowerApt (string 1..16, != lenderApt), startMs (int > 0), endMs (int > startMs, <= 30d), note (string <= 80), sourceType ('availability'|'request'), sourceId (string 1..64), status ('confirmed'|'reclaimed'|'cancelled'), createdAt (int > 0), expireAt (timestamp)
+// - Collection spotLocks (ID: spotId, 1..16 chars) -> fields: spotId (string 1..16, == spotId), activeBookings (list <= 100), activeWindows (list <= 100), updatedAt (int > 0)
+//
+// Access Matrix (single shared privacy-first community account pinned by UID; zero PII):
+// - config/layoutOverrides -> get: community member; list/write: denied (Firebase Console admin only)
+// - apartmentSettings -> get/list: community member; create/update: community member (schema-validated); delete: denied
+// - availabilityWindows -> get/list: community member; create: community member (active); update: community member (active -> cancelled, status-only); delete: community member (expired > 24h past endMs only)
+// - requests -> get/list: community member; create: community member (open, filledByBookingId == null); update: community member (status/filledByBookingId transitions only); delete: community member (expired > 24h past endMs only)
+// - bookings -> get/list: community member; create: community member (confirmed); update: community member (confirmed -> reclaimed|cancelled, status-only); delete: community member (expired > 24h past endMs only)
+// - spotLocks -> get: community member; list: denied; create/update: community member (schema + list-size validated); delete: denied
+// - All other paths -> denied
+
 service cloud.firestore {
   match /databases/{database}/documents {
-    function isSignedIn() {
-      return request.auth != null;
+    // Pin strictly to the provisioned shared community account UID (residents@parking.local)
+    // so outsiders cannot bypass the 16+ char community password via public accounts:signUp.
+    function isCommunityMember() {
+      return request.auth != null
+        && request.auth.uid == 'P6czZVdCDAhrVzosr6J6lz8RFav2';
+    }
+
+    function isNonEmptyId(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isPositiveInt(val) {
+      return val is int && val > 0;
+    }
+
+    function hasExactFields(data, fields) {
+      return data.keys().hasAll(fields) && data.keys().hasOnly(fields);
     }
 
     function validInterval(data) {
       return data.startMs is int
         && data.endMs is int
+        && data.startMs > 0
         && data.endMs > data.startMs
-        && (data.endMs - data.startMs) <= 2592000000; // max 30 days
+        && (data.endMs - data.startMs) <= 2592000000;
     }
 
     function validNote(data) {
-      return !('note' in data) || (data.note is string && data.note.size() <= 80);
+      return data.note is string && data.note.size() <= 80;
     }
 
-    // Optional admin-only spot label / owner overrides (editable in Firebase Console)
-    match /config/{docId} {
-      allow read: if isSignedIn();
-      allow write: if false;
+    function isExpiredForPurge(data) {
+      return 'endMs' in data
+        && data.endMs is int
+        && data.endMs < request.time.toMillis() - 86400000;
+    }
+
+    function isValidApartmentSetting(data, aptId) {
+      return hasExactFields(data, ['apartmentId', 'defaultSpotId', 'updatedAt'])
+        && isNonEmptyId(aptId, 16)
+        && data.apartmentId == aptId
+        && isNonEmptyId(data.defaultSpotId, 16)
+        && isPositiveInt(data.updatedAt);
+    }
+
+    function isValidAvailabilityWindow(data) {
+      return hasExactFields(data, ['spotId', 'ownerApt', 'startMs', 'endMs', 'note', 'status', 'createdAt', 'expireAt'])
+        && isNonEmptyId(data.spotId, 16)
+        && isNonEmptyId(data.ownerApt, 16)
+        && validInterval(data)
+        && validNote(data)
+        && data.status in ['active', 'cancelled']
+        && isPositiveInt(data.createdAt)
+        && data.expireAt is timestamp;
+    }
+
+    function isValidRequest(data) {
+      return hasExactFields(data, ['requesterApt', 'startMs', 'endMs', 'note', 'status', 'filledByBookingId', 'createdAt', 'expireAt'])
+        && isNonEmptyId(data.requesterApt, 16)
+        && validInterval(data)
+        && validNote(data)
+        && data.status in ['open', 'filled', 'cancelled']
+        && (data.filledByBookingId == null || isNonEmptyId(data.filledByBookingId, 64))
+        && isPositiveInt(data.createdAt)
+        && data.expireAt is timestamp;
+    }
+
+    function isValidRequestTransition() {
+      return (resource.data.status == 'open'
+          && request.resource.data.status == 'filled'
+          && isNonEmptyId(request.resource.data.filledByBookingId, 64)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'filledByBookingId']))
+        || (resource.data.status == 'open'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']))
+        || (resource.data.status == 'filled'
+          && request.resource.data.status == 'open'
+          && request.resource.data.filledByBookingId == null
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'filledByBookingId']))
+        || (resource.data.status == 'filled'
+          && request.resource.data.status == 'cancelled'
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']));
+    }
+
+    function isValidBooking(data) {
+      return hasExactFields(data, ['spotId', 'lenderApt', 'borrowerApt', 'startMs', 'endMs', 'note', 'sourceType', 'sourceId', 'status', 'createdAt', 'expireAt'])
+        && isNonEmptyId(data.spotId, 16)
+        && isNonEmptyId(data.lenderApt, 16)
+        && isNonEmptyId(data.borrowerApt, 16)
+        && data.lenderApt != data.borrowerApt
+        && validInterval(data)
+        && validNote(data)
+        && data.sourceType in ['availability', 'request']
+        && isNonEmptyId(data.sourceId, 64)
+        && data.status in ['confirmed', 'reclaimed', 'cancelled']
+        && isPositiveInt(data.createdAt)
+        && data.expireAt is timestamp;
+    }
+
+    function isValidSpotLock(data, spotId) {
+      return hasExactFields(data, ['spotId', 'activeBookings', 'activeWindows', 'updatedAt'])
+        && isNonEmptyId(spotId, 16)
+        && data.spotId == spotId
+        && data.activeBookings is list
+        && data.activeBookings.size() <= 100
+        && data.activeWindows is list
+        && data.activeWindows.size() <= 100
+        && isPositiveInt(data.updatedAt);
+    }
+
+    // Optional admin-only spot label / owner overrides (editable only in Firebase Console)
+    match /config/layoutOverrides {
+      allow get: if isCommunityMember();
+      allow list, write: if false;
     }
 
     // Per-apartment default parking spot preference
     match /apartmentSettings/{aptId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
-        && request.resource.data.apartmentId is string
-        && request.resource.data.apartmentId == aptId
-        && request.resource.data.defaultSpotId is string
-        && request.resource.data.defaultSpotId.size() <= 16
-        && request.resource.data.updatedAt is int;
+      allow get, list: if isCommunityMember();
+      allow create, update: if isCommunityMember()
+        && isValidApartmentSetting(request.resource.data, aptId);
       allow delete: if false;
     }
 
     // Owner-opened auto-approved availability windows
     match /availabilityWindows/{windowId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && request.resource.data.spotId is string
-        && request.resource.data.ownerApt is string
-        && request.resource.data.status == 'active'
-        && request.resource.data.createdAt is int
-        && validInterval(request.resource.data)
-        && validNote(request.resource.data);
-      allow update: if isSignedIn()
-        && request.resource.data.status in ['active', 'cancelled']
-        && request.resource.data.spotId == resource.data.spotId
-        && request.resource.data.ownerApt == resource.data.ownerApt;
-      allow delete: if isSignedIn();
+      allow get, list: if isCommunityMember();
+      allow create: if isCommunityMember()
+        && isValidAvailabilityWindow(request.resource.data)
+        && request.resource.data.status == 'active';
+      allow update: if isCommunityMember()
+        && isValidAvailabilityWindow(request.resource.data)
+        && resource.data.status == 'active'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isCommunityMember()
+        && isExpiredForPurge(resource.data);
     }
 
     // Resident parking requests
     match /requests/{requestId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && request.resource.data.requesterApt is string
+      allow get, list: if isCommunityMember();
+      allow create: if isCommunityMember()
+        && isValidRequest(request.resource.data)
         && request.resource.data.status == 'open'
-        && request.resource.data.createdAt is int
-        && validInterval(request.resource.data)
-        && validNote(request.resource.data);
-      allow update: if isSignedIn()
-        && request.resource.data.status in ['open', 'filled', 'cancelled']
-        && request.resource.data.requesterApt == resource.data.requesterApt;
-      allow delete: if isSignedIn();
+        && request.resource.data.filledByBookingId == null;
+      allow update: if isCommunityMember()
+        && isValidRequest(request.resource.data)
+        && isValidRequestTransition();
+      allow delete: if isCommunityMember()
+        && isExpiredForPurge(resource.data);
     }
 
     // Confirmed, cancelled, or reclaimed bookings
     match /bookings/{bookingId} {
-      allow read: if isSignedIn();
-      allow create: if isSignedIn()
-        && request.resource.data.spotId is string
-        && request.resource.data.lenderApt is string
-        && request.resource.data.borrowerApt is string
-        && request.resource.data.lenderApt != request.resource.data.borrowerApt
-        && request.resource.data.sourceType in ['availability', 'request']
-        && request.resource.data.status == 'confirmed'
-        && request.resource.data.createdAt is int
-        && validInterval(request.resource.data)
-        && validNote(request.resource.data);
-      allow update: if isSignedIn()
-        && request.resource.data.status in ['confirmed', 'reclaimed', 'cancelled']
-        && request.resource.data.spotId == resource.data.spotId
-        && request.resource.data.lenderApt == resource.data.lenderApt
-        && request.resource.data.borrowerApt == resource.data.borrowerApt;
-      allow delete: if isSignedIn();
+      allow get, list: if isCommunityMember();
+      allow create: if isCommunityMember()
+        && isValidBooking(request.resource.data)
+        && request.resource.data.status == 'confirmed';
+      allow update: if isCommunityMember()
+        && isValidBooking(request.resource.data)
+        && resource.data.status == 'confirmed'
+        && request.resource.data.status in ['reclaimed', 'cancelled']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status']);
+      allow delete: if isCommunityMember()
+        && isExpiredForPurge(resource.data);
     }
 
     // Per-spot transactional lock docs preventing overlapping bookings & windows
     match /spotLocks/{spotId} {
-      allow read: if isSignedIn();
-      allow create, update: if isSignedIn()
-        && request.resource.data.spotId == spotId
-        && request.resource.data.activeBookings is list
-        && request.resource.data.activeWindows is list
-        && request.resource.data.updatedAt is int;
+      allow get: if isCommunityMember();
+      allow list: if false;
+      allow create, update: if isCommunityMember()
+        && isValidSpotLock(request.resource.data, spotId);
       allow delete: if false;
     }
 

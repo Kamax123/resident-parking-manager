@@ -14,8 +14,13 @@ function el(tag, attrs = {}, text = null) {
   return node;
 }
 
-export function renderYardMap(container, { layout, spotStates, selectedSpotId, currentApt, zoom = 1, onSelectSpot }) {
+export function renderYardMap(container, { layout, spotStates, selectedSpotId, currentApt, zoom = 1, labels = {}, onSelectSpot }) {
   container.innerHTML = '';
+
+  const rockLabel = labels.rock || 'AVOKALLIO';
+  const play1Label = labels.play1 || 'LEIKKI';
+  const play2Label = labels.play2 || 'OLESKELU';
+  const techLabel = labels.tech || 'TEKN';
 
   const svg = el('svg', {
     viewBox: layout.viewBox || '68 38 756 962',
@@ -38,7 +43,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     })
   );
 
-  // 2. Preserved bedrock outcrop ("AVOKALLIO") on upper-left
+  // 2. Preserved bedrock outcrop
   svg.appendChild(
     el('path', {
       d: 'M 222 458 L 328 360 L 352 465 L 288 474 Z',
@@ -59,7 +64,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
         fill: '#475569',
         'letter-spacing': '0.04em',
       },
-      'AVOKALLIO'
+      rockLabel
     )
   );
 
@@ -73,7 +78,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     })
   );
 
-  // 4. Playground / hangout area ("LEIKKI / OLESKELU")
+  // 4. Playground / lounge area
   svg.appendChild(
     el('rect', {
       x: '316',
@@ -90,14 +95,14 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     el(
       'text',
       { x: '352', y: '492', 'text-anchor': 'middle', 'font-size': '9.5', 'font-weight': '700', fill: '#6b5e4c' },
-      'LEIKKI'
+      play1Label
     )
   );
   svg.appendChild(
     el(
       'text',
       { x: '352', y: '505', 'text-anchor': 'middle', 'font-size': '8.5', 'font-weight': '600', fill: '#7c6f5b' },
-      'OLESKELU'
+      play2Label
     )
   );
 
@@ -111,7 +116,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     })
   );
 
-  // 6. Technical / storage shed near south entrance ("TEKN / VAR")
+  // 6. Technical / storage shed near south entrance
   svg.appendChild(
     el('rect', {
       x: '468',
@@ -136,7 +141,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
         'font-weight': '700',
         fill: '#f8fafc',
       },
-      'TEKN'
+      techLabel
     )
   );
 

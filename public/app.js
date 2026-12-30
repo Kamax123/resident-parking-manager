@@ -293,6 +293,10 @@ function renderStaticLabels() {
 
   // Main app static labels
   document.getElementById('mapSectionTitle').textContent = dict.mapTitle;
+  const liveIndicator = document.getElementById('liveIndicator');
+  document.getElementById('liveLabel').textContent = liveIndicator.classList.contains('offline')
+    ? dict.liveOffline
+    : dict.liveConnected;
   document.getElementById('chipToday').textContent = dict.chipToday;
   document.getElementById('chipTomorrow').textContent = dict.chipTomorrow;
   document.getElementById('chipWeekend').textContent = dict.chipWeekend;
@@ -439,12 +443,20 @@ function renderMapAndStats() {
   const prevScrollX = mainViewport.scrollLeft;
   const prevScrollY = mainViewport.scrollTop;
 
+  const mapLabels = {
+    rock: dict.mapLandmarkRock,
+    play1: dict.mapLandmarkPlay1,
+    play2: dict.mapLandmarkPlay2,
+    tech: dict.mapLandmarkTech,
+  };
+
   renderYardMap(mainViewport, {
     layout: state.layout,
     spotStates: state.spotStates,
     selectedSpotId: state.selectedSpotId,
     currentApt: state.apt,
     zoom: state.mapZoom,
+    labels: mapLabels,
     onSelectSpot: (spotId) => {
       state.selectedSpotId = spotId;
       renderMapAndStats();
@@ -476,6 +488,7 @@ function centerViewportOnIsland(viewport) {
 }
 
 function renderFullscreenMap() {
+  const dict = t();
   document.getElementById('fsZoomResetBtn').textContent = `${Math.round(state.fsMapZoom * 100)}%`;
   const fsViewport = document.getElementById('fsMapContainer');
   const prevX = fsViewport.scrollLeft;
@@ -487,6 +500,12 @@ function renderFullscreenMap() {
     selectedSpotId: state.selectedSpotId,
     currentApt: state.apt,
     zoom: state.fsMapZoom,
+    labels: {
+      rock: dict.mapLandmarkRock,
+      play1: dict.mapLandmarkPlay1,
+      play2: dict.mapLandmarkPlay2,
+      tech: dict.mapLandmarkTech,
+    },
     onSelectSpot: (spotId) => {
       state.selectedSpotId = spotId;
       renderMapAndStats();

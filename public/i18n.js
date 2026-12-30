@@ -33,6 +33,10 @@ export const DICT = {
     mapFocusIsland: 'Keskipiha 22–29',
     mapExpand: '⤢ Suurenna',
     mapCloseFs: 'Sulje ✕',
+    mapLandmarkRock: 'AVOKALLIO',
+    mapLandmarkPlay1: 'LEIKKI',
+    mapLandmarkPlay2: 'OLESKELU',
+    mapLandmarkTech: 'TEKN',
 
     spotLabel: (label) => `Paikka ${label}`,
     spotZoneFront: 'Pihapaikka talon edessä',
@@ -168,6 +172,10 @@ export const DICT = {
     mapFocusIsland: 'Center 22–29',
     mapExpand: '⤢ Expand',
     mapCloseFs: 'Close ✕',
+    mapLandmarkRock: 'BEDROCK',
+    mapLandmarkPlay1: 'PLAY',
+    mapLandmarkPlay2: 'LOUNGE',
+    mapLandmarkTech: 'TECH',
 
     spotLabel: (label) => `Spot ${label}`,
     spotZoneFront: 'House-front parking spot',

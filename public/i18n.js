@@ -47,7 +47,8 @@ export const DICT = {
     spotSelectPrompt: 'Klikkaa kartalta mitä tahansa autopaikkaa nähdäksesi tilan tai varataksesi vapaan paikan.',
     spotFreeSub: (owner, range) => `Avoinna ilman hyväksyntää (${owner}) · ${range}`,
     spotTakenSub: (lender, borrower, range) => `${lender} → ${borrower} · ${range}`,
-    spotClosedSub: 'Oletuksena suljettu. Omistaja voi avata paikan vapaaksi tai hyväksyä pyynnön.',
+    spotClosedSub: 'Oletuksena suljettu. Vain paikan omistaja voi avata sen vapaaksi.',
+    spotClosedMineSub: 'Oma paikkasi · Oletuksena suljettu. Voit avata sen vapaaksi naapureille.',
     reserveSpotBtn: (label) => `Varaa paikka ${label}`,
     openThisSpotBtn: (label) => `Avaa paikka ${label} vapaaksi`,
     requestViaWaBtn: 'Pyydä paikkaa WhatsAppissa',
@@ -184,6 +185,7 @@ export const DICT = {
     errSpotBooked: 'Tällä paikalla on jo varaus kyseisenä aikana.',
     errSelfBooking: 'Et voi varata omaa paikkaasi.',
     errSelfOffer: 'Et voi tarjota paikkaa omaan pyyntöösi.',
+    errNotSpotOwner: 'Vain paikan omistaja voi avata tai tarjota tätä autopaikkaa.',
   },
 
   en: {
@@ -234,7 +236,8 @@ export const DICT = {
     spotSelectPrompt: 'Tap any parking bay on the map to inspect its status or reserve a free spot.',
     spotFreeSub: (owner, range) => `Instant booking (${owner}) · ${range}`,
     spotTakenSub: (lender, borrower, range) => `${lender} → ${borrower} · ${range}`,
-    spotClosedSub: 'Closed by default. Owners can open an auto-approved window or accept a request.',
+    spotClosedSub: 'Closed by default. Only the spot owner can open it as free.',
+    spotClosedMineSub: 'Your spot · Closed by default. You can open it as free for neighbors.',
     reserveSpotBtn: (label) => `Reserve Spot ${label}`,
     openThisSpotBtn: (label) => `Open Spot ${label} as Free`,
     requestViaWaBtn: 'Request a Spot in WhatsApp',
@@ -371,6 +374,7 @@ export const DICT = {
     errSpotBooked: 'This spot already has a booking during that time.',
     errSelfBooking: 'You cannot reserve your own spot.',
     errSelfOffer: 'You cannot offer a spot for your own request.',
+    errNotSpotOwner: 'Only the owner of this spot can open or offer it.',
   },
 };
 

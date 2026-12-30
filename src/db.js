@@ -138,9 +138,35 @@ export function createStore(dbPath, layout, retentionDays = 7) {
     return map;
   }
 
+  function getOwnedSpotIds(aptId) {
+    const owned = new Set();
+    const settings = getApartmentSettings();
+    for (const spot of layout.spots) {
+      if (spot.defaultApt === aptId) {
+        owned.add(spot.id);
+      }
+    }
+    const configured = settings[aptId];
+    if (configured) {
+      const spot = spotMap.get(configured);
+      if (spot && (!spot.defaultApt || spot.defaultApt === aptId)) {
+        owned.add(configured);
+      }
+    }
+    return owned;
+  }
+
+  function isSpotOwnedBy(spotId, aptId) {
+    return getOwnedSpotIds(aptId).has(spotId);
+  }
+
   function setApartmentDefaultSpot(aptId, spotId) {
     assertApartment(aptId);
     assertSpot(spotId);
+    const spot = spotMap.get(spotId);
+    if (spot.defaultApt && spot.defaultApt !== aptId) {
+      throw new AppError(403, 'NOT_SPOT_OWNER', 'You cannot select another apartment\'s parking spot');
+    }
     const now = Date.now();
     db.prepare(`
       INSERT INTO apartment_settings (apartment_id, default_spot_id, updated_at)
@@ -360,6 +386,9 @@ export function createStore(dbPath, layout, retentionDays = 7) {
   function createAvailability({ spotId, ownerApt, startMs, endMs, note = '' }) {
     assertSpot(spotId);
     assertApartment(ownerApt);
+    if (!isSpotOwnedBy(spotId, ownerApt)) {
+      throw new AppError(403, 'NOT_SPOT_OWNER', 'Only the owner of this parking spot can open it');
+    }
     const interval = validateInterval(startMs, endMs);
     const cleanNote = sanitizeNote(note);
 
@@ -435,13 +464,17 @@ export function createStore(dbPath, layout, retentionDays = 7) {
     });
   }
 
-  function cancelAvailability(id) {
+  function cancelAvailability(id, { ownerApt } = {}) {
     const numId = Number.parseInt(String(id), 10);
     if (!Number.isFinite(numId)) throw new AppError(400, 'INVALID_ID', 'Invalid availability ID');
+    if (ownerApt !== undefined) assertApartment(ownerApt);
 
     return runInTransaction(() => {
       const row = db.prepare('SELECT * FROM availability_windows WHERE id = ?').get(numId);
       if (!row) throw new AppError(404, 'NOT_FOUND', 'Availability window not found');
+      if (ownerApt && row.owner_apt !== ownerApt) {
+        throw new AppError(403, 'NOT_SPOT_OWNER', 'Only the spot owner can close this open window');
+      }
       if (row.status !== 'active') return formatAvailability(row);
 
       db.prepare(`UPDATE availability_windows SET status = 'cancelled' WHERE id = ?`).run(numId);
@@ -596,6 +629,9 @@ export function createStore(dbPath, layout, retentionDays = 7) {
     if (!Number.isFinite(numId)) throw new AppError(400, 'INVALID_ID', 'Invalid request ID');
     assertApartment(lenderApt);
     assertSpot(spotId);
+    if (!isSpotOwnedBy(spotId, lenderApt)) {
+      throw new AppError(403, 'NOT_SPOT_OWNER', 'You can only offer your own parking spot');
+    }
 
     return runInTransaction(() => {
       const req = db.prepare('SELECT * FROM requests WHERE id = ?').get(numId);

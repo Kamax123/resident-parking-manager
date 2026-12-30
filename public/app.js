@@ -106,6 +106,7 @@ function mapErrorMessage(err) {
     case 'SPOT_ALREADY_BOOKED': return dict.errSpotBooked;
     case 'SELF_BOOKING': return dict.errSelfBooking;
     case 'SELF_OFFER': return dict.errSelfOffer;
+    case 'NOT_SPOT_OWNER': return dict.errNotSpotOwner;
     case 'INVALID_INTERVAL': return dict.errInvalidTime;
     default: return err.message || dict.errGeneric;
   }
@@ -154,6 +155,31 @@ function getMyDefaultSpot() {
   if (state.defaultSpot) return state.defaultSpot;
   const aptObj = state.layout?.apartments?.find((a) => a.id === state.apt);
   return aptObj?.defaultSpot || '26';
+}
+
+function getMyOwnedSpots(aptId = state.apt, spots = state.layout?.spots || []) {
+  const ownedIds = new Set();
+  for (const s of spots) {
+    if (s.defaultApt === aptId) {
+      ownedIds.add(s.id);
+    }
+  }
+  const configured = state.apartmentSettings[aptId] || (aptId === state.apt ? state.defaultSpot : '');
+  if (configured) {
+    const spot = spots.find((s) => s.id === configured);
+    if (spot && (!spot.defaultApt || spot.defaultApt === aptId)) {
+      ownedIds.add(configured);
+    }
+  }
+  return spots.filter((s) => ownedIds.has(s.id));
+}
+
+function isMySpot(spotId, aptId = state.apt) {
+  return getMyOwnedSpots(aptId).some((s) => s.id === spotId);
+}
+
+function getSelectableDefaultSpots(aptId, spots = state.layout?.spots || []) {
+  return spots.filter((s) => s.defaultApt === aptId || (s.zone === 'island' && !s.defaultApt));
 }
 
 function pad2(n) {
@@ -249,8 +275,8 @@ function populateSpotSelect(selectEl, spots, selectedId) {
     else frontGroup.appendChild(opt);
   }
 
-  selectEl.appendChild(frontGroup);
-  selectEl.appendChild(islandGroup);
+  if (frontGroup.children.length > 0) selectEl.appendChild(frontGroup);
+  if (islandGroup.children.length > 0) selectEl.appendChild(islandGroup);
 }
 
 function populateAptSelect(selectEl, apartments, selectedApt) {
@@ -453,6 +479,7 @@ function renderAll() {
   renderDeepLinkSpotlight();
   renderMapAndStats();
   renderSpotDetail();
+  renderHomeRequests();
   renderTabBadges();
   renderMyBookingsTab();
   renderAllActivityTab();
@@ -627,10 +654,11 @@ function renderSpotDetailInto(card, fromFullscreen) {
       actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" data-spot-act="release">${dict.releaseBtn}</button>`;
     }
   } else {
-    actionsHtml = `
-      <button type="button" class="btn btn-secondary btn-sm" data-spot-act="openAvail">${dict.openThisSpotBtn(spot.label)}</button>
-      <button type="button" class="btn btn-primary btn-sm" data-spot-act="requestWa">${dict.requestViaWaBtn}</button>
-    `;
+    const owned = isMySpot(spot.id);
+    subHtml = `<p class="spot-detail-sub">${owned ? dict.spotClosedMineSub : dict.spotClosedSub}</p>`;
+    actionsHtml = owned
+      ? `<button type="button" class="btn btn-primary btn-sm" data-spot-act="openAvail">${dict.openThisSpotBtn(spot.label)}</button>`
+      : `<button type="button" class="btn btn-primary btn-sm" data-spot-act="requestWa">${dict.requestViaWaBtn}</button>`;
   }
 
   card.innerHTML = `
@@ -751,18 +779,22 @@ function renderDeepLinkSpotlight() {
     document.getElementById('spotCopyMsgBtn').addEventListener('click', () => copyText(waMsg));
     document.getElementById('spotCancelReqBtn').addEventListener('click', () => handleCancelRequest(req.id));
   } else {
-    let chosenSpotId = defaultSpot;
+    const ownedSpots = getMyOwnedSpots();
+    let chosenSpotId = ownedSpots.some((s) => s.id === defaultSpot) ? defaultSpot : (ownedSpots[0]?.id || defaultSpot);
     const selectEl = document.getElementById('overrideSpotSelect');
-    populateSpotSelect(selectEl, state.layout.spots, chosenSpotId);
-
-    document.getElementById('toggleSpotOverrideBtn').addEventListener('click', () => {
-      document.getElementById('inlineSpotPicker').classList.toggle('hidden');
-    });
-
-    selectEl.addEventListener('change', () => {
-      chosenSpotId = selectEl.value;
-      document.getElementById('spotlightOfferBtn').textContent = dict.offerMySpotBtn(getSpotLabel(chosenSpotId));
-    });
+    const toggleBtn = document.getElementById('toggleSpotOverrideBtn');
+    if (ownedSpots.length <= 1) {
+      toggleBtn.classList.add('hidden');
+    } else {
+      populateSpotSelect(selectEl, ownedSpots, chosenSpotId);
+      toggleBtn.addEventListener('click', () => {
+        document.getElementById('inlineSpotPicker').classList.toggle('hidden');
+      });
+      selectEl.addEventListener('change', () => {
+        chosenSpotId = selectEl.value;
+        document.getElementById('spotlightOfferBtn').textContent = dict.offerMySpotBtn(getSpotLabel(chosenSpotId));
+      });
+    }
 
     document.getElementById('spotlightOfferBtn').addEventListener('click', () => {
       handleOfferSpot(req, chosenSpotId);
@@ -775,6 +807,21 @@ function clearDeepLink() {
   state.deepLinkData = null;
   window.history.replaceState({}, '', '/');
   renderDeepLinkSpotlight();
+}
+
+function renderHomeRequests() {
+  const dict = t();
+  const requests = state.openRequests.slice().sort((a, b) => a.startMs - b.startMs);
+  document.getElementById('homeRequestsHeading').textContent = dict.openRequestsHeading(requests.length);
+  const list = document.getElementById('homeRequestsList');
+  if (requests.length === 0) {
+    list.innerHTML = `<div class="empty-card empty-card-compact">${dict.emptyRequests}</div>`;
+    return;
+  }
+  list.innerHTML = '';
+  for (const req of requests) {
+    list.appendChild(buildRequestCard(req));
+  }
 }
 
 function getVisibleWindows() {
@@ -1298,7 +1345,13 @@ function openAvailabilityModal(preselectedSpotId = null) {
   const dict = t();
   const s = new Date(state.queryStartMs);
   const e = new Date(state.queryEndMs);
-  const defaultSpot = preselectedSpotId || getMyDefaultSpot();
+  const ownedSpots = getMyOwnedSpots();
+  const defaultSpot =
+    preselectedSpotId && ownedSpots.some((sp) => sp.id === preselectedSpotId)
+      ? preselectedSpotId
+      : ownedSpots.some((sp) => sp.id === getMyDefaultSpot())
+        ? getMyDefaultSpot()
+        : ownedSpots[0]?.id || getMyDefaultSpot();
 
   openModal(`
     <div class="modal-head">
@@ -1340,7 +1393,7 @@ function openAvailabilityModal(preselectedSpotId = null) {
     </form>
   `);
 
-  populateSpotSelect(document.getElementById('availSpot'), state.layout.spots, defaultSpot);
+  populateSpotSelect(document.getElementById('availSpot'), ownedSpots, defaultSpot);
   const startDateEl = document.getElementById('availStartDate');
   const endDateEl = document.getElementById('availEndDate');
   const startTimeEl = document.getElementById('availStartTime');
@@ -1598,12 +1651,12 @@ function openSettingsModal() {
   const aptSel = document.getElementById('settingsApt');
   const spotSel = document.getElementById('settingsSpot');
   populateAptSelect(aptSel, state.layout.apartments, state.apt);
-  populateSpotSelect(spotSel, state.layout.spots, getMyDefaultSpot());
+  populateSpotSelect(spotSel, getSelectableDefaultSpots(state.apt, state.layout.spots), getMyDefaultSpot());
 
   aptSel.addEventListener('change', () => {
     const nextApt = aptSel.value;
     const saved = state.apartmentSettings[nextApt] || state.layout.apartments.find((a) => a.id === nextApt)?.defaultSpot || '26';
-    spotSel.value = saved;
+    populateSpotSelect(spotSel, getSelectableDefaultSpots(nextApt, state.layout.spots), saved);
   });
 
   document.getElementById('settingsForm').addEventListener('submit', async (evt) => {
@@ -1719,7 +1772,7 @@ async function handleReleaseBooking(booking) {
 async function handleCloseAvailability(id) {
   const dict = t();
   try {
-    await apiFetch(`/api/availability/${id}`, { method: 'DELETE' });
+    await apiFetch(`/api/availability/${id}?ownerApt=${encodeURIComponent(state.apt)}`, { method: 'DELETE' });
     showToast(dict.toastAvailClosed);
     await refreshAll();
   } catch (err) {
@@ -1869,12 +1922,12 @@ function wireEvents() {
       const initialApt = state.apt || res.apartments[0]?.id || 'D7';
       populateAptSelect(aptSel, res.apartments, initialApt);
       const initialSpot = state.apartmentSettings[initialApt] || res.apartments.find((a) => a.id === initialApt)?.defaultSpot || '26';
-      populateSpotSelect(spotSel, res.spots, initialSpot);
+      populateSpotSelect(spotSel, getSelectableDefaultSpots(initialApt, res.spots), initialSpot);
 
       aptSel.onchange = () => {
         const chosen = aptSel.value;
         const suggested = state.apartmentSettings[chosen] || res.apartments.find((a) => a.id === chosen)?.defaultSpot || '26';
-        spotSel.value = suggested;
+        populateSpotSelect(spotSel, getSelectableDefaultSpots(chosen, res.spots), suggested);
       };
 
       showGate('apt');

@@ -124,13 +124,52 @@ test('Auto-approved availability window, partial booking, and reclaim split', as
     const winStart = now + 2 * hour;
     const winEnd = now + 10 * hour;
 
-    // D7 opens spot 26 for 8 hours
+    // D7 cannot open someone else's front spot (C4) or an unconfigured courtyard spot (28)
+    const forbidFront = await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: 'C4', ownerApt: 'D7', startMs: winStart, endMs: winEnd },
+    });
+    assert.equal(forbidFront.status, 403);
+    assert.equal(forbidFront.json.error, 'NOT_SPOT_OWNER');
+
+    const forbidIsland = await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: '28', ownerApt: 'D7', startMs: winStart, endMs: winEnd },
+    });
+    assert.equal(forbidIsland.status, 403);
+    assert.equal(forbidIsland.json.error, 'NOT_SPOT_OWNER');
+
+    // D7 also cannot claim another apartment's front spot (C4) in settings
+    const forbidSetting = await api(ctx.baseUrl, '/api/apartments/D7/settings', {
+      method: 'PUT',
+      token,
+      body: { defaultSpotId: 'C4' },
+    });
+    assert.equal(forbidSetting.status, 403);
+    assert.equal(forbidSetting.json.error, 'NOT_SPOT_OWNER');
+
+    // Configure D7's courtyard spot -> 26, then D7 opens spot 26 for 8 hours
+    await api(ctx.baseUrl, '/api/apartments/D7/settings', {
+      method: 'PUT',
+      token,
+      body: { defaultSpotId: '26' },
+    });
     const avail = await api(ctx.baseUrl, '/api/availability', {
       method: 'POST',
       token,
       body: { spotId: '26', ownerApt: 'D7', startMs: winStart, endMs: winEnd, note: 'Weekend away' },
     });
     assert.equal(avail.status, 201);
+
+    // Another apartment (B2) cannot close D7's availability window
+    const forbidClose = await api(ctx.baseUrl, `/api/availability/${avail.json.id}?ownerApt=B2`, {
+      method: 'DELETE',
+      token,
+    });
+    assert.equal(forbidClose.status, 403);
+    assert.equal(forbidClose.json.error, 'NOT_SPOT_OWNER');
 
     // Bootstrap for first 3 hours shows spot 26 as free, D6 as closed
     const boot1 = await api(ctx.baseUrl, `/api/bootstrap?start=${winStart}&end=${winStart + 3 * hour}`, { token });
@@ -221,6 +260,15 @@ test('Request + WhatsApp deep-link offer, double-offer 409 protection, reclaim &
     assert.equal(fetched.json.request.status, 'open');
     assert.equal(fetched.json.booking, null);
 
+    // D7 cannot offer someone else's spot (28 or C4)
+    const forbidOffer = await api(ctx.baseUrl, `/api/requests/${reqId}/offer`, {
+      method: 'POST',
+      token,
+      body: { lenderApt: 'D7', spotId: '28' },
+    });
+    assert.equal(forbidOffer.status, 403);
+    assert.equal(forbidOffer.json.error, 'NOT_SPOT_OWNER');
+
     // D7 offers spot 26
     const offer1 = await api(ctx.baseUrl, `/api/requests/${reqId}/offer`, {
       method: 'POST',
@@ -282,7 +330,12 @@ test('Partial multi-day weekend booking tracks remaining free segments accuratel
 
     const now = Date.now();
     const hour = 60 * 60 * 1000;
-    // D7 opens spot 26 for a 48-hour weekend window
+    // Configure D7's courtyard spot -> 26 and open for a 48-hour weekend window
+    await api(ctx.baseUrl, '/api/apartments/D7/settings', {
+      method: 'PUT',
+      token,
+      body: { defaultSpotId: '26' },
+    });
     const friStart = now + 2 * hour;
     const sunEnd = friStart + 48 * hour;
 
@@ -352,6 +405,11 @@ test('Automated random assignment on request and auto-fulfill when opening a fre
     const winEnd = winStart + 48 * hour;
 
     // Two neighbors open free weekend spots: D7 -> 26, E8 -> 22
+    await api(ctx.baseUrl, '/api/apartments/D7/settings', {
+      method: 'PUT',
+      token,
+      body: { defaultSpotId: '26' },
+    });
     await api(ctx.baseUrl, '/api/availability', {
       method: 'POST',
       token,

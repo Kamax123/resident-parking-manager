@@ -228,7 +228,9 @@ export function createApp(customEnv = process.env) {
 
         const availDeleteMatch = pathname.match(/^\/api\/availability\/(\d+)$/);
         if (method === 'DELETE' && availDeleteMatch) {
-          const cancelled = store.cancelAvailability(availDeleteMatch[1]);
+          const body = await readJsonBody(req);
+          const ownerApt = url.searchParams.get('ownerApt') || body.ownerApt || undefined;
+          const cancelled = store.cancelAvailability(availDeleteMatch[1], ownerApt ? { ownerApt } : {});
           broadcastChange('availability-cancelled');
           return sendJson(res, 200, cancelled);
         }

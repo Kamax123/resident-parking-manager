@@ -388,10 +388,16 @@ button, input, select, textarea {
 }
 
 .home-actions,
+.home-requests,
 .home-filter,
 .home-map,
 .home-spot {
   min-width: 0;
+}
+
+.empty-card-compact {
+  padding: 10px 14px;
+  font-size: 13px;
 }
 
 @media (min-width: 980px) {
@@ -404,11 +410,12 @@ button, input, select, textarea {
   }
   .home-grid {
     grid-template-columns: minmax(0, 1.38fr) minmax(340px, 0.62fr);
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto auto auto 1fr;
     grid-template-areas:
       "map actions"
       "map filter"
-      "map spot";
+      "map spot"
+      "map requests";
     gap: 16px 26px;
   }
   .home-map {
@@ -424,6 +431,9 @@ button, input, select, textarea {
   }
   .home-spot {
     grid-area: spot;
+  }
+  .home-requests {
+    grid-area: requests;
   }
 }
 

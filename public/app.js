@@ -612,7 +612,7 @@ function renderSpotDetailInto(card, fromFullscreen) {
 
   card.querySelector('[data-spot-act="reserve"]')?.addEventListener('click', () => {
     if (fromFullscreen) closeFullscreenMap();
-    openReserveModal(spot.id);
+    openReserveModal(spot.id, info.availability);
   });
   card.querySelector('[data-spot-act="openAvail"]')?.addEventListener('click', () => {
     if (fromFullscreen) closeFullscreenMap();
@@ -826,12 +826,10 @@ function renderFeed() {
     }
   }
 
-  // 3. Open Auto-Approved Windows (exclude windows completely covered by a confirmed booking)
+  // 3. Open Auto-Approved Windows (only show windows with remaining free time)
   const visibleWindows = state.availabilityWindows.filter((w) => {
-    const fullyBooked = state.confirmedBookings.some(
-      (b) => b.spotId === w.spotId && b.startMs <= w.startMs && b.endMs >= w.endMs
-    );
-    return !fullyBooked;
+    const segs = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
+    return segs.some((seg) => seg.endMs > seg.startMs);
   });
   document.getElementById('openWindowsHeading').textContent = dict.openWindowsHeading(visibleWindows.length);
   const winList = document.getElementById('openWindowsList');
@@ -843,14 +841,32 @@ function renderFeed() {
       const card = document.createElement('article');
       card.className = 'item-card';
       const range = formatRange(w.startMs, w.endMs, state.lang);
+      const remaining = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
+      const booked = Array.isArray(w.bookedSegments) ? w.bookedSegments : [];
+      const isPartial = booked.length > 0;
+
+      const segmentsHtml = isPartial
+        ? `
+          <div class="segment-section">
+            <div class="segment-label">${dict.remainingFreeLabel}</div>
+            <div class="segment-list">
+              ${remaining.map((seg) => `<span class="segment-chip segment-chip-free">${formatRange(seg.startMs, seg.endMs, state.lang)}</span>`).join('')}
+            </div>
+          </div>
+        `
+        : '';
 
       card.innerHTML = `
         <div class="item-card-top">
-          <span class="badge badge-green">${dict.spotFreeBadge}</span>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <span class="badge badge-green">${dict.spotFreeBadge}</span>
+            ${isPartial ? `<span class="badge badge-amber">${dict.badgePartiallyBooked}</span>` : ''}
+          </div>
           <span class="item-meta">${dict.aptPrefix} ${w.ownerApt}</span>
         </div>
         <h3 class="item-title">${dict.spotLabel(w.spotLabel)}</h3>
         <p class="item-meta">${range}</p>
+        ${segmentsHtml}
         ${w.note ? `<div class="item-note">${escapeHtml(w.note)}</div>` : ''}
         <div class="item-actions">
           ${
@@ -863,22 +879,28 @@ function renderFeed() {
 
       card.querySelector('[data-act="close"]')?.addEventListener('click', () => handleCloseAvailability(w.id));
       card.querySelector('[data-act="inspect"]')?.addEventListener('click', () => {
-        // Jump map filter to this window's start (capped to 4h or full window) and open reserve modal
         state.selectedSpotId = w.spotId;
-        state.queryStartMs = w.startMs;
-        state.queryEndMs = Math.min(w.endMs, w.startMs + 4 * 60 * 60 * 1000);
-        const s = new Date(state.queryStartMs);
-        const e = new Date(state.queryEndMs);
-        document.getElementById('filterDate').value = toDateInputValue(s);
-        document.getElementById('filterStart').value = toTimeInputValue(s);
-        document.getElementById('filterEnd').value = toTimeInputValue(e);
-        state.activePreset = '';
-        syncPresetChipStyles();
-        refreshAll().then(() => openReserveModal(w.spotId));
+        renderMapAndStats();
+        renderSpotDetail();
+        openReserveModal(w.spotId, w);
       });
       winList.appendChild(card);
     }
   }
+}
+
+/* Helper: count other neighbors' open free spots that fully cover [startMs, endMs) */
+function countAutoAssignableSpots(startMs, endMs) {
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return 0;
+  const spotIds = new Set();
+  for (const w of state.availabilityWindows) {
+    if (w.ownerApt === state.apt) continue;
+    const segs = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
+    if (segs.some((seg) => seg.startMs <= startMs && seg.endMs >= endMs)) {
+      spotIds.add(w.spotId);
+    }
+  }
+  return spotIds.size;
 }
 
 /* Modal Helpers */
@@ -906,14 +928,20 @@ function openRequestModal() {
       <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
     </div>
     <form id="requestForm" class="stack-md">
-      <div class="field">
-        <label for="reqDate">${dict.fieldDate}</label>
-        <input type="date" id="reqDate" value="${toDateInputValue(s)}" required />
-      </div>
-      <div class="field-row-2">
+      <div class="field-row-2 field-row-date-time">
+        <div class="field">
+          <label for="reqDate">${dict.fieldDate}</label>
+          <input type="date" id="reqDate" value="${toDateInputValue(s)}" required />
+        </div>
         <div class="field">
           <label for="reqStart">${dict.fieldStart}</label>
           <select id="reqStart" required></select>
+        </div>
+      </div>
+      <div class="field-row-2 field-row-date-time">
+        <div class="field">
+          <label for="reqEndDate">${dict.fieldEndDate}</label>
+          <input type="date" id="reqEndDate" value="${toDateInputValue(e)}" required />
         </div>
         <div class="field">
           <label for="reqEnd">${dict.fieldEnd}</label>
@@ -924,53 +952,84 @@ function openRequestModal() {
         <label for="reqNote">${dict.fieldNote}</label>
         <input type="text" id="reqNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
       </div>
-      <div class="wa-preview">
+      <div class="auto-assign-banner hidden" id="reqAutoAssignBanner"></div>
+      <div class="wa-preview" id="reqWaPreviewWrap">
         <div class="wa-preview-label">${dict.waPreviewLabel}</div>
         <div class="wa-preview-text" id="reqWaPreview"></div>
       </div>
       <p class="form-error hidden" id="reqFormErr"></p>
-      <button type="submit" class="btn btn-whatsapp btn-full" data-mode="wa">${dict.postAndShareWa}</button>
+      <button type="submit" class="btn btn-whatsapp btn-full" id="reqPrimaryBtn">${dict.postAndShareWa}</button>
       <button type="button" class="btn btn-secondary btn-full" id="reqPostOnlyBtn">${dict.postOnlyBtn}</button>
     </form>
   `);
 
+  const reqDateEl = document.getElementById('reqDate');
+  const reqEndDateEl = document.getElementById('reqEndDate');
   const reqStartEl = document.getElementById('reqStart');
   const reqEndEl = document.getElementById('reqEnd');
   populateTimeSelect(reqStartEl, toTimeInputValue(s));
   populateTimeSelect(reqEndEl, toTimeInputValue(e));
 
   const updatePreview = () => {
-    const startMs = parseLocalDateTime(document.getElementById('reqDate').value, reqStartEl.value);
-    const endMs = parseLocalDateTime(document.getElementById('reqDate').value, reqEndEl.value);
+    const startMs = parseLocalDateTime(reqDateEl.value, reqStartEl.value);
+    const endMs = parseLocalDateTime(reqEndDateEl.value, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
     const previewEl = document.getElementById('reqWaPreview');
+    const previewWrap = document.getElementById('reqWaPreviewWrap');
+    const autoBanner = document.getElementById('reqAutoAssignBanner');
+    const primaryBtn = document.getElementById('reqPrimaryBtn');
+    const postOnlyBtn = document.getElementById('reqPostOnlyBtn');
+
     if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
-      previewEl.textContent = dict.waRequestMsg(
-        formatRange(startMs, endMs, state.lang),
-        `${getBaseShareUrl()}/r/…`,
-        note
-      );
+      const freeMatches = countAutoAssignableSpots(startMs, endMs);
+      if (freeMatches > 0) {
+        autoBanner.textContent = dict.autoAssignBanner(freeMatches);
+        autoBanner.classList.remove('hidden');
+        previewWrap.classList.add('hidden');
+        postOnlyBtn.classList.add('hidden');
+        primaryBtn.className = 'btn btn-primary btn-full';
+        primaryBtn.textContent = dict.autoAssignBtn;
+      } else {
+        autoBanner.classList.add('hidden');
+        previewWrap.classList.remove('hidden');
+        postOnlyBtn.classList.remove('hidden');
+        primaryBtn.className = 'btn btn-whatsapp btn-full';
+        primaryBtn.textContent = dict.postAndShareWa;
+        previewEl.textContent = dict.waRequestMsg(
+          formatRange(startMs, endMs, state.lang),
+          `${getBaseShareUrl()}/r/…`,
+          note
+        );
+      }
     } else {
+      autoBanner.classList.add('hidden');
+      previewWrap.classList.remove('hidden');
       previewEl.textContent = dict.errInvalidTime;
     }
   };
 
+  reqDateEl.addEventListener('change', () => {
+    if (reqEndDateEl.value < reqDateEl.value) {
+      reqEndDateEl.value = reqDateEl.value;
+    }
+    updatePreview();
+  });
   reqStartEl.addEventListener('change', () => {
-    if (TIME_SLOTS.indexOf(reqStartEl.value) >= TIME_SLOTS.indexOf(reqEndEl.value)) {
+    if (reqDateEl.value === reqEndDateEl.value && TIME_SLOTS.indexOf(reqStartEl.value) >= TIME_SLOTS.indexOf(reqEndEl.value)) {
       reqEndEl.value = nextSlotAfter(reqStartEl.value, 2);
     }
     updatePreview();
   });
+  reqEndDateEl.addEventListener('change', updatePreview);
   reqEndEl.addEventListener('change', updatePreview);
-  document.getElementById('reqDate').addEventListener('change', updatePreview);
   document.getElementById('reqNote').addEventListener('input', updatePreview);
   updatePreview();
 
   const submitRequest = async (shareToWa) => {
     const errEl = document.getElementById('reqFormErr');
     errEl.classList.add('hidden');
-    const startMs = parseLocalDateTime(document.getElementById('reqDate').value, reqStartEl.value);
-    const endMs = parseLocalDateTime(document.getElementById('reqDate').value, reqEndEl.value);
+    const startMs = parseLocalDateTime(reqDateEl.value, reqStartEl.value);
+    const endMs = parseLocalDateTime(reqEndDateEl.value, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -984,13 +1043,35 @@ function openRequestModal() {
         method: 'POST',
         body: { requesterApt: state.apt, startMs, endMs, note },
       });
+
+      if (created.autoAssigned && created.booking) {
+        const b = created.booking;
+        state.selectedSpotId = b.spotId;
+        closeModal();
+        await refreshAll();
+        openModal(`
+          <div class="modal-head">
+            <h2 class="modal-title">${dict.modalAutoAssignedTitle}</h2>
+            <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
+          </div>
+          <div class="stack-md">
+            <p class="item-meta" style="font-size:14.5px;color:#0f172a;">
+              ${dict.autoAssignedBody(b.spotLabel, `${dict.aptPrefix} ${b.lenderApt}`, formatRange(b.startMs, b.endMs, state.lang))}
+            </p>
+            <button type="button" class="btn btn-primary btn-full" data-modal-close>OK</button>
+          </div>
+        `);
+        return;
+      }
+
+      const reqObj = created.request || created;
       closeModal();
       showToast(dict.toastReqCreated);
       await refreshAll();
 
       if (shareToWa) {
-        const link = `${getBaseShareUrl()}/r/${created.id}`;
-        const msg = dict.waRequestMsg(formatRange(created.startMs, created.endMs, state.lang), link, created.note);
+        const link = `${getBaseShareUrl()}/r/${reqObj.id}`;
+        const msg = dict.waRequestMsg(formatRange(reqObj.startMs, reqObj.endMs, state.lang), link, reqObj.note);
         openWhatsApp(msg);
       }
     } catch (err) {
@@ -1087,13 +1168,18 @@ function openAvailabilityModal(preselectedSpotId = null) {
     }
 
     try {
-      await apiFetch('/api/availability', {
+      const created = await apiFetch('/api/availability', {
         method: 'POST',
         body: { spotId, ownerApt: state.apt, startMs, endMs, note },
       });
       state.selectedSpotId = spotId;
       closeModal();
-      showToast(dict.toastAvailSaved(getSpotLabel(spotId)));
+      const autoCount = created.autoFulfilledBookings?.length || 0;
+      if (autoCount > 0) {
+        showToast(dict.toastAvailAutoFilled(getSpotLabel(spotId), autoCount));
+      } else {
+        showToast(dict.toastAvailSaved(getSpotLabel(spotId)));
+      }
       await refreshAll();
     } catch (err) {
       errEl.textContent = mapErrorMessage(err);
@@ -1102,10 +1188,70 @@ function openAvailabilityModal(preselectedSpotId = null) {
   });
 }
 
-function openReserveModal(spotId) {
+function openReserveModal(spotId, availWindow = null) {
   const dict = t();
   const label = getSpotLabel(spotId);
-  const range = formatRange(state.queryStartMs, state.queryEndMs, state.lang);
+  const win =
+    availWindow ||
+    state.spotStates[spotId]?.availability ||
+    state.availabilityWindows.find((w) => w.spotId === spotId && (w.remainingSegments?.length || 1) > 0);
+
+  const remaining = win?.remainingSegments?.length
+    ? win.remainingSegments
+    : win
+      ? [{ startMs: win.startMs, endMs: win.endMs }]
+      : [{ startMs: state.queryStartMs, endMs: state.queryEndMs }];
+  const booked = win?.bookedSegments || [];
+
+  // Default booking range: use current map filter if it fits cleanly inside a free segment;
+  // otherwise default to the first free segment (capped to 4h if multi-day so partial booking is obvious).
+  let initStartMs = state.queryStartMs;
+  let initEndMs = state.queryEndMs;
+  const queryFits = remaining.some((seg) => seg.startMs <= initStartMs && seg.endMs >= initEndMs);
+  if (!queryFits && remaining.length > 0) {
+    const firstSeg = remaining[0];
+    initStartMs = firstSeg.startMs;
+    initEndMs = Math.min(firstSeg.endMs, firstSeg.startMs + 4 * 60 * 60 * 1000);
+  }
+
+  const s = new Date(initStartMs);
+  const e = new Date(initEndMs);
+
+  const windowSummaryHtml = win
+    ? `<p class="item-meta" style="font-size:13.5px;font-weight:700;color:#0f172a;">${dict.reserveWindowLabel(`${dict.aptPrefix} ${win.ownerApt}`, formatRange(win.startMs, win.endMs, state.lang))}</p>`
+    : '';
+
+  const freeChipsHtml = remaining.length > 0
+    ? `
+      <div class="segment-section" style="margin-top:0;">
+        <div class="segment-label">${dict.remainingFreeLabel}</div>
+        <div class="segment-list" id="reserveFreeChips">
+          ${remaining
+            .map(
+              (seg, idx) =>
+                `<button type="button" class="segment-chip segment-chip-free" data-seg-idx="${idx}">${formatRange(seg.startMs, seg.endMs, state.lang)}</button>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  const bookedChipsHtml = booked.length > 0
+    ? `
+      <div class="segment-section" style="margin-top:0;">
+        <div class="segment-label">${dict.alreadyBookedLabel}</div>
+        <div class="segment-list">
+          ${booked
+            .map(
+              (b) =>
+                `<span class="segment-chip segment-chip-booked">${formatRange(b.startMs, b.endMs, state.lang)} (${dict.aptPrefix} ${b.borrowerApt})</span>`
+            )
+            .join('')}
+        </div>
+      </div>
+    `
+    : '';
 
   openModal(`
     <div class="modal-head">
@@ -1113,7 +1259,30 @@ function openReserveModal(spotId) {
       <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
     </div>
     <form id="reserveForm" class="stack-md">
-      <p class="item-meta" style="font-size:14px;font-weight:700;color:#0f172a;">${range}</p>
+      ${windowSummaryHtml}
+      ${freeChipsHtml}
+      ${bookedChipsHtml}
+      <div class="field-row-2 field-row-date-time">
+        <div class="field">
+          <label for="resStartDate">${dict.fieldDate}</label>
+          <input type="date" id="resStartDate" value="${toDateInputValue(s)}" required />
+        </div>
+        <div class="field">
+          <label for="resStartTime">${dict.fieldStart}</label>
+          <select id="resStartTime" required></select>
+        </div>
+      </div>
+      <div class="field-row-2 field-row-date-time">
+        <div class="field">
+          <label for="resEndDate">${dict.fieldEndDate}</label>
+          <input type="date" id="resEndDate" value="${toDateInputValue(e)}" required />
+        </div>
+        <div class="field">
+          <label for="resEndTime">${dict.fieldEnd}</label>
+          <select id="resEndTime" required></select>
+        </div>
+      </div>
+      <p class="field-hint" style="margin-top:-6px;">${dict.reservePartialHint}</p>
       <div class="field">
         <label for="reserveNote">${dict.fieldNote}</label>
         <input type="text" id="reserveNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
@@ -1123,11 +1292,58 @@ function openReserveModal(spotId) {
     </form>
   `);
 
+  const resStartDateEl = document.getElementById('resStartDate');
+  const resEndDateEl = document.getElementById('resEndDate');
+  const resStartTimeEl = document.getElementById('resStartTime');
+  const resEndTimeEl = document.getElementById('resEndTime');
+  populateTimeSelect(resStartTimeEl, toTimeInputValue(s));
+  populateTimeSelect(resEndTimeEl, toTimeInputValue(e));
+
+  // Quick-pick chip fills the whole selected free slice into the inputs
+  document.querySelectorAll('#reserveFreeChips [data-seg-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const seg = remaining[Number(btn.dataset.segIdx)];
+      if (!seg) return;
+      const segS = new Date(seg.startMs);
+      const segE = new Date(seg.endMs);
+      resStartDateEl.value = toDateInputValue(segS);
+      resEndDateEl.value = toDateInputValue(segE);
+      resStartTimeEl.value = toTimeInputValue(segS);
+      resEndTimeEl.value = toTimeInputValue(segE);
+    });
+  });
+
+  resStartDateEl.addEventListener('change', () => {
+    if (resEndDateEl.value < resStartDateEl.value) {
+      resEndDateEl.value = resStartDateEl.value;
+    }
+  });
+  resStartTimeEl.addEventListener('change', () => {
+    if (resStartDateEl.value === resEndDateEl.value && TIME_SLOTS.indexOf(resStartTimeEl.value) >= TIME_SLOTS.indexOf(resEndTimeEl.value)) {
+      resEndTimeEl.value = nextSlotAfter(resStartTimeEl.value, 2);
+    }
+  });
+
   document.getElementById('reserveForm').addEventListener('submit', async (evt) => {
     evt.preventDefault();
     const errEl = document.getElementById('reserveFormErr');
     errEl.classList.add('hidden');
+    const startMs = parseLocalDateTime(resStartDateEl.value, resStartTimeEl.value);
+    const endMs = parseLocalDateTime(resEndDateEl.value, resEndTimeEl.value);
     const note = document.getElementById('reserveNote').value.trim();
+
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      errEl.textContent = dict.errInvalidTime;
+      errEl.classList.remove('hidden');
+      return;
+    }
+
+    const fitsFree = remaining.some((seg) => seg.startMs <= startMs && seg.endMs >= endMs);
+    if (!fitsFree) {
+      errEl.textContent = dict.errOutsideWindow;
+      errEl.classList.remove('hidden');
+      return;
+    }
 
     try {
       await apiFetch('/api/bookings/instant', {
@@ -1135,8 +1351,8 @@ function openReserveModal(spotId) {
         body: {
           spotId,
           borrowerApt: state.apt,
-          startMs: state.queryStartMs,
-          endMs: state.queryEndMs,
+          startMs,
+          endMs,
           note,
         },
       });

@@ -270,3 +270,164 @@ test('Request + WhatsApp deep-link offer, double-offer 409 protection, reclaim &
     await ctx.cleanup();
   }
 });
+
+test('Partial multi-day weekend booking tracks remaining free segments accurately', async () => {
+  const ctx = await startTestServer();
+  try {
+    const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
+      method: 'POST',
+      body: { pin: '4242' },
+    });
+    const token = auth.token;
+
+    const now = Date.now();
+    const hour = 60 * 60 * 1000;
+    // D7 opens spot 26 for a 48-hour weekend window
+    const friStart = now + 2 * hour;
+    const sunEnd = friStart + 48 * hour;
+
+    const avail = await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: '26', ownerApt: 'D7', startMs: friStart, endMs: sunEnd, note: 'Away all weekend' },
+    });
+    assert.equal(avail.status, 201);
+    assert.equal(avail.json.remainingSegments.length, 1);
+
+    // B2 books Saturday afternoon (16h..20h into the window)
+    const satStart = friStart + 16 * hour;
+    const satEnd = friStart + 20 * hour;
+    const b1 = await api(ctx.baseUrl, '/api/bookings/instant', {
+      method: 'POST',
+      token,
+      body: { spotId: '26', borrowerApt: 'B2', startMs: satStart, endMs: satEnd, note: 'Sat guest' },
+    });
+    assert.equal(b1.status, 201);
+
+    // C4 books Sunday afternoon (40h..44h into the window)
+    const sunStart = friStart + 40 * hour;
+    const sunAfternoonEnd = friStart + 44 * hour;
+    const b2 = await api(ctx.baseUrl, '/api/bookings/instant', {
+      method: 'POST',
+      token,
+      body: { spotId: '26', borrowerApt: 'C4', startMs: sunStart, endMs: sunAfternoonEnd, note: 'Sun guest' },
+    });
+    assert.equal(b2.status, 201);
+
+    // Overlapping sub-booking fails with 409
+    const overlap = await api(ctx.baseUrl, '/api/bookings/instant', {
+      method: 'POST',
+      token,
+      body: { spotId: '26', borrowerApt: 'A1', startMs: satStart + hour, endMs: satEnd + hour },
+    });
+    assert.equal(overlap.status, 409);
+
+    // Bootstrap reports 3 remaining free segments and 2 booked segments on spot 26's window
+    const boot = await api(ctx.baseUrl, `/api/bootstrap?start=${friStart}&end=${friStart + 4 * hour}`, { token });
+    const win = boot.json.availabilityWindows.find((w) => w.spotId === '26');
+    assert.equal(win.bookedSegments.length, 2);
+    assert.equal(win.remainingSegments.length, 3);
+    assert.deepEqual(win.remainingSegments, [
+      { startMs: friStart, endMs: satStart },
+      { startMs: satEnd, endMs: sunStart },
+      { startMs: sunAfternoonEnd, endMs: sunEnd },
+    ]);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+
+test('Automated random assignment on request and auto-fulfill when opening a free window', async () => {
+  const ctx = await startTestServer();
+  try {
+    const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
+      method: 'POST',
+      body: { pin: '4242' },
+    });
+    const token = auth.token;
+
+    const now = Date.now();
+    const hour = 60 * 60 * 1000;
+    const winStart = now + 4 * hour;
+    const winEnd = winStart + 48 * hour;
+
+    // Two neighbors open free weekend spots: D7 -> 26, E8 -> 22
+    await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: '26', ownerApt: 'D7', startMs: winStart, endMs: winEnd },
+    });
+    await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: '22', ownerApt: 'E8', startMs: winStart, endMs: winEnd },
+    });
+
+    const satStart = winStart + 12 * hour;
+    const satEnd = winStart + 16 * hour;
+
+    // B2 requests Saturday 4h -> automatically assigned either 26 or 22 (no open request!)
+    const r1 = await api(ctx.baseUrl, '/api/requests', {
+      method: 'POST',
+      token,
+      body: { requesterApt: 'B2', startMs: satStart, endMs: satEnd, note: 'Sat visitor' },
+    });
+    assert.equal(r1.status, 201);
+    assert.equal(r1.json.autoAssigned, true);
+    assert.equal(r1.json.request, null);
+    assert.ok(['26', '22'].includes(r1.json.booking.spotId));
+
+    // C4 requests the SAME Saturday 4h -> automatically assigned the OTHER remaining free spot
+    const r2 = await api(ctx.baseUrl, '/api/requests', {
+      method: 'POST',
+      token,
+      body: { requesterApt: 'C4', startMs: satStart, endMs: satEnd, note: 'Another guest' },
+    });
+    assert.equal(r2.status, 201);
+    assert.equal(r2.json.autoAssigned, true);
+    assert.notEqual(r2.json.booking.spotId, r1.json.booking.spotId);
+    assert.ok(['26', '22'].includes(r2.json.booking.spotId));
+
+    // A1 requests the SAME Saturday 4h -> both spots are now taken for those hours, so opens a normal request
+    const r3 = await api(ctx.baseUrl, '/api/requests', {
+      method: 'POST',
+      token,
+      body: { requesterApt: 'A1', startMs: satStart, endMs: satEnd, note: 'Third guest' },
+    });
+    assert.equal(r3.status, 201);
+    assert.equal(r3.json.autoAssigned, false);
+    assert.equal(r3.json.booking, null);
+    assert.equal(r3.json.request.status, 'open');
+
+    // Requester's OWN open spot is never auto-assigned to themselves (E8 requests Sunday when only D7 & E8 are free; let's test when only E8 is free on a separate window)
+    const nextWeekStart = winEnd + 24 * hour;
+    const nextWeekEnd = nextWeekStart + 6 * hour;
+    await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: 'D6', ownerApt: 'D6', startMs: nextWeekStart, endMs: nextWeekEnd },
+    });
+    const selfReq = await api(ctx.baseUrl, '/api/requests', {
+      method: 'POST',
+      token,
+      body: { requesterApt: 'D6', startMs: nextWeekStart, endMs: nextWeekEnd },
+    });
+    assert.equal(selfReq.status, 201);
+    assert.equal(selfReq.json.autoAssigned, false);
+
+    // Now F10 opens spot F10 for the whole weekend -> automatically fulfills A1's open Saturday request while leaving Fri/Sun free!
+    const f10Avail = await api(ctx.baseUrl, '/api/availability', {
+      method: 'POST',
+      token,
+      body: { spotId: 'F10', ownerApt: 'F10', startMs: winStart, endMs: winEnd },
+    });
+    assert.equal(f10Avail.status, 201);
+    assert.equal(f10Avail.json.autoFulfilledBookings.length, 1);
+    assert.equal(f10Avail.json.autoFulfilledBookings[0].borrowerApt, 'A1');
+    assert.equal(f10Avail.json.autoFulfilledBookings[0].spotId, 'F10');
+    assert.equal(f10Avail.json.remainingSegments.length, 2);
+  } finally {
+    await ctx.cleanup();
+  }
+});
+

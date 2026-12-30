@@ -104,7 +104,23 @@ export const DICT = {
     postOnlyBtn: 'Julkaise vain sivulle',
     saveOpenWindow: 'Avaa paikka ilman hyväksyntää',
     confirmReserve: 'Vahvista varaus',
-    availHint: 'Naapurit näkevät paikan vihreänä kartalla ja voivat varata sen heti. Voit silti ottaa paikan takaisin milloin vain.',
+    availHint: 'Naapurit näkevät paikan vihreänä kartalla ja voivat varata siitä haluamansa osan (tai koko ajan) ilman hyväksyntää. Voit silti ottaa paikan takaisin milloin vain.',
+    reserveWindowLabel: (owner, range) => `Avoinna (${owner}): ${range}`,
+    reservePartialHint: 'Voit varata koko ajan tai vain osan siitä (esim. pelkän lauantai-iltapäivän).',
+    remainingFreeLabel: 'Jäljellä vapaana:',
+    alreadyBookedLabel: 'Jo varattu:',
+    badgePartiallyBooked: 'Osittain varattu',
+    autoAssignBanner: (n) =>
+      n === 1
+        ? '✨ 1 vapaa paikka saatavilla tälle ajalle — järjestelmä varaa sen sinulle automaattisesti ilman WhatsApp-viestiä!'
+        : `✨ ${n} vapaata paikkaa saatavilla tälle ajalle — järjestelmä arpoo yhden sinulle automaattisesti ilman WhatsApp-viestiä!`,
+    autoAssignBtn: 'Varaa vapaa paikka automaattisesti',
+    modalAutoAssignedTitle: 'Paikka varattu automaattisesti!',
+    autoAssignedBody: (spot, lender, range) =>
+      `Järjestelmä löysi vapaan paikan ja varasi sinulle paikan ${spot} (${lender}) ajalle ${range}. WhatsApp-viestiä ei tarvittu!`,
+    toastAvailAutoFilled: (spot, count) =>
+      `Paikka ${spot} avattu ja täytti automaattisesti ${count} avoimen pyynnön!`,
+    errOutsideWindow: 'Valitun ajan pitää mahtua vapaaseen aikaväliin.',
     settingsAptLabel: 'Asuntosi',
     settingsSpotLabel: 'Oletuspaikka lainattavaksi',
     settingsSaveBtn: 'Tallenna asetukset',
@@ -243,7 +259,23 @@ export const DICT = {
     postOnlyBtn: 'Post to board only',
     saveOpenWindow: 'Open for instant booking',
     confirmReserve: 'Confirm Reservation',
-    availHint: 'Neighbors will see your spot green on the map and can reserve it instantly. You can still reclaim it anytime.',
+    availHint: 'Neighbors will see your spot green on the map and can book all or part of it instantly. You can still reclaim it anytime.',
+    reserveWindowLabel: (owner, range) => `Open window (${owner}): ${range}`,
+    reservePartialHint: 'You can book the whole window or just a partial slot (e.g., Saturday afternoon only).',
+    remainingFreeLabel: 'Remaining free:',
+    alreadyBookedLabel: 'Already booked:',
+    badgePartiallyBooked: 'Partially booked',
+    autoAssignBanner: (n) =>
+      n === 1
+        ? '✨ 1 free spot is available for this time — it will be automatically assigned to you without messaging WhatsApp!'
+        : `✨ ${n} free spots are available for this time — one will be randomly assigned to you automatically without messaging WhatsApp!`,
+    autoAssignBtn: 'Auto-assign a Free Spot',
+    modalAutoAssignedTitle: 'Spot Automatically Assigned!',
+    autoAssignedBody: (spot, lender, range) =>
+      `A free spot matched your time! Spot ${spot} (${lender}) is now confirmed for ${range}. No WhatsApp message needed!`,
+    toastAvailAutoFilled: (spot, count) =>
+      `Spot ${spot} opened and automatically filled ${count} open request(s)!`,
+    errOutsideWindow: 'Selected time must fall within an available free slot.',
     settingsAptLabel: 'Your apartment',
     settingsSpotLabel: 'Default spot to lend',
     settingsSaveBtn: 'Save settings',

@@ -1023,6 +1023,63 @@ button, input, select, textarea {
   word-break: break-word;
 }
 
+.auto-assign-banner {
+  background: var(--primary-soft);
+  border: 1px solid var(--primary-border);
+  border-radius: 10px;
+  padding: 11px 13px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #115e59;
+  line-height: 1.45;
+}
+
+.segment-section {
+  margin-top: 8px;
+}
+
+.segment-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+  margin-bottom: 5px;
+}
+
+.segment-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segment-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  padding: 4px 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.segment-chip-free {
+  background: var(--free-bg);
+  color: var(--free-ink);
+  border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+button.segment-chip-free {
+  cursor: pointer;
+}
+
+button.segment-chip-free:hover {
+  background: #a7f3d0;
+}
+
+.segment-chip-booked {
+  background: var(--taken-bg);
+  color: var(--taken-ink);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;

@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import crypto from 'node:crypto';
 
 const MAX_NOTE_LEN = 80;
 const MAX_WINDOW_MS = 30 * 24 * 60 * 60 * 1000; // 30 days max interval
@@ -209,20 +210,63 @@ export function createStore(dbPath, layout, retentionDays = 7) {
     return states;
   }
 
-  function formatAvailability(row) {
+  function computeWindowSegments(winStartMs, winEndMs, spotBookings) {
+    let remaining = [{ startMs: winStartMs, endMs: winEndMs }];
+    const booked = [];
+
+    for (const b of spotBookings) {
+      const bStart = Number(b.start_ms);
+      const bEnd = Number(b.end_ms);
+      if (bStart >= winEndMs || bEnd <= winStartMs) continue;
+
+      booked.push({
+        id: Number(b.id),
+        borrowerApt: b.borrower_apt,
+        startMs: Math.max(winStartMs, bStart),
+        endMs: Math.min(winEndMs, bEnd),
+      });
+
+      const next = [];
+      for (const seg of remaining) {
+        if (bEnd <= seg.startMs || bStart >= seg.endMs) {
+          next.push(seg);
+        } else {
+          if (bStart > seg.startMs) {
+            next.push({ startMs: seg.startMs, endMs: bStart });
+          }
+          if (bEnd < seg.endMs) {
+            next.push({ startMs: bEnd, endMs: seg.endMs });
+          }
+        }
+      }
+      remaining = next;
+    }
+
+    return { remainingSegments: remaining, bookedSegments: booked };
+  }
+
+  function formatAvailability(row, spotBookings = null) {
     if (!row) return null;
     const spot = spotMap.get(row.spot_id);
-    return {
+    const startMs = Number(row.start_ms);
+    const endMs = Number(row.end_ms);
+    const base = {
       id: Number(row.id),
       spotId: row.spot_id,
       spotLabel: spot ? spot.label : row.spot_id,
       ownerApt: row.owner_apt,
-      startMs: Number(row.start_ms),
-      endMs: Number(row.end_ms),
+      startMs,
+      endMs,
       note: row.note || '',
       status: row.status,
       createdAt: Number(row.created_at),
     };
+    if (spotBookings !== null) {
+      const { remainingSegments, bookedSegments } = computeWindowSegments(startMs, endMs, spotBookings);
+      base.remainingSegments = remainingSegments;
+      base.bookedSegments = bookedSegments;
+    }
+    return base;
   }
 
   function formatRequest(row) {
@@ -272,17 +316,34 @@ export function createStore(dbPath, layout, retentionDays = 7) {
       ORDER BY start_ms ASC
     `).all(now).map(formatRequest);
 
-    const confirmedBookings = db.prepare(`
+    const rawConfirmedBookings = db.prepare(`
       SELECT * FROM bookings
       WHERE status = 'confirmed' AND end_ms > ?
       ORDER BY start_ms ASC
-    `).all(now).map(formatBooking);
+    `).all(now);
+
+    const confirmedBookings = rawConfirmedBookings.map(formatBooking);
+
+    const bookingsBySpot = new Map();
+    for (const b of rawConfirmedBookings) {
+      if (!bookingsBySpot.has(b.spot_id)) bookingsBySpot.set(b.spot_id, []);
+      bookingsBySpot.get(b.spot_id).push(b);
+    }
 
     const availabilityWindows = db.prepare(`
       SELECT * FROM availability_windows
       WHERE status = 'active' AND end_ms > ?
       ORDER BY start_ms ASC
-    `).all(now).map(formatAvailability);
+    `).all(now).map((row) => formatAvailability(row, bookingsBySpot.get(row.spot_id) || []));
+
+    // Enrich free spotStates with remainingSegments/bookedSegments for the covering window
+    const availById = new Map(availabilityWindows.map((w) => [w.id, w]));
+    for (const spot of layout.spots) {
+      const st = spotStates[spot.id];
+      if (st?.state === 'free' && st.availability && availById.has(st.availability.id)) {
+        st.availability = availById.get(st.availability.id);
+      }
+    }
 
     return {
       layout,
@@ -329,8 +390,48 @@ export function createStore(dbPath, layout, retentionDays = 7) {
         VALUES (?, ?, ?, ?, ?, 'active', ?)
       `).run(spotId, ownerApt, interval.startMs, interval.endMs, cleanNote, now);
 
-      const created = db.prepare('SELECT * FROM availability_windows WHERE id = ?').get(info.lastInsertRowid);
-      return formatAvailability(created);
+      const windowId = Number(info.lastInsertRowid);
+
+      // Auto-fulfill any existing open requests that fit cleanly inside this newly opened window
+      const matchingRequests = db.prepare(`
+        SELECT * FROM requests
+        WHERE status = 'open'
+          AND requester_apt != ?
+          AND start_ms >= ?
+          AND end_ms <= ?
+          AND end_ms > ?
+        ORDER BY created_at ASC
+      `).all(ownerApt, interval.startMs, interval.endMs, now);
+
+      const autoFulfilledBookings = [];
+      for (const req of matchingRequests) {
+        const overlap = db.prepare(`
+          SELECT id FROM bookings
+          WHERE spot_id = ? AND status = 'confirmed' AND start_ms < ? AND end_ms > ?
+          LIMIT 1
+        `).get(spotId, req.end_ms, req.start_ms);
+
+        if (overlap) continue;
+
+        const bookInfo = db.prepare(`
+          INSERT INTO bookings (spot_id, lender_apt, borrower_apt, start_ms, end_ms, note, source_type, source_id, status, created_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'availability', ?, 'confirmed', ?)
+        `).run(spotId, ownerApt, req.requester_apt, req.start_ms, req.end_ms, req.note || '', windowId, now);
+
+        db.prepare(`UPDATE requests SET status = 'filled' WHERE id = ?`).run(req.id);
+        const bookedRow = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookInfo.lastInsertRowid);
+        autoFulfilledBookings.push(formatBooking(bookedRow));
+      }
+
+      const created = db.prepare('SELECT * FROM availability_windows WHERE id = ?').get(windowId);
+      const spotBookings = db.prepare(`
+        SELECT * FROM bookings WHERE spot_id = ? AND status = 'confirmed' AND end_ms > ? ORDER BY start_ms ASC
+      `).all(spotId, now);
+
+      return {
+        ...formatAvailability(created, spotBookings),
+        autoFulfilledBookings,
+      };
     });
   }
 
@@ -391,19 +492,68 @@ export function createStore(dbPath, layout, retentionDays = 7) {
     });
   }
 
-  function createRequest({ requesterApt, startMs, endMs, note = '' }) {
+  function createRequest({ requesterApt, startMs, endMs, note = '', allowAutoAssign = true }) {
     assertApartment(requesterApt);
     const interval = validateInterval(startMs, endMs);
     const cleanNote = sanitizeNote(note);
-    const now = Date.now();
 
-    const info = db.prepare(`
-      INSERT INTO requests (requester_apt, start_ms, end_ms, note, status, created_at)
-      VALUES (?, ?, ?, ?, 'open', ?)
-    `).run(requesterApt, interval.startMs, interval.endMs, cleanNote, now);
+    return runInTransaction(() => {
+      const now = Date.now();
 
-    const created = db.prepare('SELECT * FROM requests WHERE id = ?').get(info.lastInsertRowid);
-    return formatRequest(created);
+      if (allowAutoAssign) {
+        // Find all active open windows from OTHER apartments that cover [startMs, endMs)
+        const coveringWindows = db.prepare(`
+          SELECT * FROM availability_windows
+          WHERE status = 'active'
+            AND owner_apt != ?
+            AND start_ms <= ?
+            AND end_ms >= ?
+        `).all(requesterApt, interval.startMs, interval.endMs);
+
+        const eligible = [];
+        const seenSpots = new Set();
+        for (const win of coveringWindows) {
+          if (seenSpots.has(win.spot_id)) continue;
+          const conflict = db.prepare(`
+            SELECT id FROM bookings
+            WHERE spot_id = ? AND status = 'confirmed' AND start_ms < ? AND end_ms > ?
+            LIMIT 1
+          `).get(win.spot_id, interval.endMs, interval.startMs);
+          if (!conflict) {
+            seenSpots.add(win.spot_id);
+            eligible.push(win);
+          }
+        }
+
+        if (eligible.length > 0) {
+          const chosen = eligible[crypto.randomInt(eligible.length)];
+          const bookInfo = db.prepare(`
+            INSERT INTO bookings (spot_id, lender_apt, borrower_apt, start_ms, end_ms, note, source_type, source_id, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'availability', ?, 'confirmed', ?)
+          `).run(chosen.spot_id, chosen.owner_apt, requesterApt, interval.startMs, interval.endMs, cleanNote, chosen.id, now);
+
+          const bookingRow = db.prepare('SELECT * FROM bookings WHERE id = ?').get(bookInfo.lastInsertRowid);
+          return {
+            autoAssigned: true,
+            booking: formatBooking(bookingRow),
+            request: null,
+          };
+        }
+      }
+
+      const info = db.prepare(`
+        INSERT INTO requests (requester_apt, start_ms, end_ms, note, status, created_at)
+        VALUES (?, ?, ?, ?, 'open', ?)
+      `).run(requesterApt, interval.startMs, interval.endMs, cleanNote, now);
+
+      const created = formatRequest(db.prepare('SELECT * FROM requests WHERE id = ?').get(info.lastInsertRowid));
+      return {
+        ...created,
+        autoAssigned: false,
+        request: created,
+        booking: null,
+      };
+    });
   }
 
   function getRequestById(id) {

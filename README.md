@@ -1,127 +1,105 @@
-# Resident Parking Manager
+# Vieraspysäköinti · Guest Parking
 
-A lightweight, privacy-first, bilingual (**FI / EN**) guest parking board and interactive courtyard map for a housing community — designed for effortless all-ages use on phones and desktops, and built to run for **€0 on the Firebase Spark plan** (with Cloud Firestore hosted in **Finland, `europe-north1`**).
+Helppo ja yksityinen vieraspysäköinnin hallintasovellus taloyhtiön asukkaille. Toimii suoraan puhelimen tai tietokoneen selaimessa ilman sovelluskauppaa tai omaa käyttäjätiliä.
 
-## Features
-
-- **All-Ages Mobile-First UI:** Persistent 4-tab navigation (**Book / Requests / Bookings / My Space** · **Varaa / Pyynnöt / Varaukset / Oma paikka**), large readable text (`>=16px`), `>=48px` tap targets, confirmation dialogs on destructive actions, and plain everyday Finnish & English copy.
-- **Interactive 29-Bay Courtyard Map + List View:**
-  - House-front bays use apartment labels (`A1-1`, `A1-2`, `B2`–`I17`, `J18-1`–`K19-2`); central courtyard island bays use numbered labels (`22`–`29`).
-  - Colorblind-safe live states: **Free** (`✓`), **Reserved** (car icon), **Closed** (dashed private bay), and **Your spot** (`★`).
-- **Auto-Approved Free Windows & Partial Bookings:** Owners keep spots closed by default and can open a free window whenever they are away so neighbors can book all or part of it instantly — zero WhatsApp messages needed.
-- **Demand-Driven Requests + WhatsApp Share (`wa.me`):** Post a request and share a pre-filled deep link (`/r/<id>`) to the community WhatsApp group. The first willing neighbor offers their default spot in one tap and reacts 👍 in WhatsApp.
-- **One-Tap Reclaim:** If an owner's plans change, tapping **Reclaim spot** immediately returns the spot, re-opens the neighbor's request automatically, and prepares a ready-made WhatsApp message to notify them.
-- **16+ Character Community Password Gate:** Residents enter a shared **16+ character community password** once per phone/browser (with Show/Hide toggle and browser password-manager autofill). **The password is never stored in this Git repository.**
-- **Privacy by Design (GDPR / *Tietosuojalaki*):**
-  - **Zero analytics & zero tracking:** Google Analytics is disabled and no Analytics SDK is bundled.
-  - **Zero cookies:** Firebase Hosting static files, Cloud Firestore, and Firebase Auth (IndexedDB/localStorage persistence) do not set HTTP cookies.
-  - **Zero external CDNs or fonts:** All UI assets and the tree-shaken Firebase App/Auth/Firestore SDK (`public/vendor/firebase-sdk.js`) are self-hosted on your own domain, enforced by strict `Content-Security-Policy` and `X-Robots-Tag: noindex, nofollow`.
-  - **Zero PII collected:** No resident names, personal emails, phone numbers, or license plates.
-  - **Database hosted in Finland (`europe-north1`):** All parking data in Cloud Firestore lives in Hamina, Finland.
-  - **Automatic 7-day retention cleanup:** Past records older than 7 days are automatically purged.
+*Suomeksi alla · [In English below](#in-english)*
 
 ---
 
-## Hosting on Firebase (100% Free Spark Plan — No Credit Card)
+## Suomeksi
 
-This app uses **only Spark-plan services** (Firebase Hosting + Cloud Firestore + Firebase Authentication). **No Cloud Functions, no Secret Manager, and no credit card / billing account are required**, so you cannot be accidentally billed.
+### Aloittaminen (kerran laitetta kohden)
 
-### 1. Create a Firebase Project (No Analytics, Spark Plan)
+1. **Avaa sovelluksen linkki** puhelimella tai tietokoneella.
+2. **Syötä taloyhtiön yhteinen salasana** (saat salasanan taloyhtiöltä tai taloyhtiön WhatsApp-ryhmästä). Salasana tarvitsee syöttää vain kerran laitetta kohden, ja selaimen salasanahallinta voi tallentaa sen puolestasi.
+3. **Valitse oma asuntosi ja oletusautopaikkasi.** Voit vaihtaa niitä myöhemmin milloin tahansa yläreunan **As.**-painikkeesta.
 
-1. Open [Firebase Console](https://console.firebase.google.com/) and click **Create a project**.
-2. Enter a project name (e.g. `my-community-parking`).
-3. **Turn Google Analytics OFF** when prompted (no tracking or analytics).
-4. Keep the project on the default **Spark (No-cost)** plan — do **not** link a Cloud Billing account or credit card.
+### Näin käytät sovellusta
 
-### 2. Create Cloud Firestore in Finland (`europe-north1`)
+Sovelluksessa on neljä selkeää välilehteä:
 
-1. In the Firebase Console, open **Build → Firestore Database** and click **Create database**.
-2. Choose **Standard edition** and select location **`europe-north1` (Finland)**.
-3. Start in **Production mode** (our `firestore.rules` will be deployed in step 5).
+- **Varaa**
+  - Valitse päivä ja kellonaika (tai käytä pikavalintoja **Tänään**, **Huomenna**, **Viikonloppu**).
+  - Näet heti vapaat paikat selkeänä **listana** tai **pihakartalla**.
+  - Napauta vapaata paikkaa ja vahvista varaus — et tarvitse WhatsApp-viestejä, kun paikka on jo avattu vapaaksi.
+  - Jos vapaita paikkoja ei ole valitulle ajalle, napauta **Pyydä paikkaa naapureilta** ja jaa pyyntö helposti taloyhtiön WhatsApp-ryhmään.
+- **Pyynnöt**
+  - Näet naapureiden avoimet paikkapyynnöt sekä omat pyyntösi.
+  - Voit auttaa naapuria yhdellä napautuksella (**Tarjoa omaa paikkaani**). Muista reagoida 👍 alkuperäiseen WhatsApp-viestiin, jotta muut näkevät pyynnön täyttyneen.
+- **Varaukset**
+  - Näet omat tulevat varauksesi sekä koko pihan tulevat varaukset ja avatut vapaat ajat.
+  - Jos et tarvitsekaan varaamaasi paikkaa, voit perua varauksen yhdellä napautuksella.
+- **Oma paikka**
+  - Oma paikkasi on oletuksena **suljettu** (yksityinen), eikä kukaan voi varata sitä ilman lupaasi.
+  - Kun olet poissa ja haluat lainata paikkaasi, napauta **Avaa oma paikka vapaaksi** ja valitse vapaa aikaväli.
+  - **Suunnitelmat muuttuivat?** Voit ottaa lainatun paikan takaisin milloin vain napauttamalla **Ota paikka takaisin**. Naapurin pyyntö avautuu automaattisesti uudelleen, ja saat valmiin WhatsApp-viestin ilmoittamista varten.
 
-### 3. Enable Email/Password Sign-In (No Personal Accounts)
+### Pihakartan merkinnät
 
-1. In the Firebase Console, open **Build → Authentication → Get started**.
-2. Under **Sign-in method**, enable **Email/Password** (keep *Email link (passwordless sign-in)* **OFF**) and click **Save**.
+- **✓ Vapaa** — Omistaja on avannut paikan, ja voit varata sen heti.
+- **Auto / Varattu** — Paikka on varattu kyseisenä aikana.
+- **Katkoviiva / Suljettu** — Yksityinen paikka, jota ei ole avattu lainattavaksi.
+- **★ Oma paikka** — Oma autopaikkasi.
 
-### 4. Generate & Set Your 16+ Character Community Password (Now or Later)
+### Kieli, asetukset ja uloskirjautuminen
 
-**Never put the password in Git or in any file in this repository.** You can generate and set it now, or anytime later, directly in the Firebase Console:
+- **Kielen vaihto:** Vaihda suomen ja englannin välillä yläreunan **FI / EN** -painikkeesta.
+- **Asunto ja oletuspaikka:** Napauta yläreunan **As.**-painiketta vaihtaaksesi asuntoa, oletuspaikkaa tai kirjautuaksesi ulos laitteelta.
 
-1. Generate a strong random password (at least 16 characters) on your computer or in a password manager:
+### Yksityisyys
 
-   ```bash
-   # Option A (macOS / Linux / Git Bash — generates 22 random characters):
-   openssl rand -base64 16
-
-   # Option B (Node.js — generates 24 URL-safe random characters):
-   node -e "console.log(require('crypto').randomBytes(18).toString('base64url'))"
-   ```
-
-2. In the Firebase Console, go to **Build → Authentication → Users** and click **Add user**:
-   - **Email:** `residents@parking.local` *(shared synthetic community identifier — residents never see or type this)*
-   - **Password:** paste your generated 16+ character password
-3. Click **Add user**. Share the password with residents (e.g. in your community WhatsApp group or notice board).
-
-> **Rotating the password later:** Open **Authentication → Users**, click the `⋮` menu on `residents@parking.local`, choose **Reset / Change password** (or delete and recreate the user with a new 16+ character password). No code change or redeploy is needed.
-
-### 5. Deploy to Firebase Hosting & Firestore Rules
-
-Install the Firebase CLI once if you don't already have it:
-
-```bash
-npm install -g firebase-tools
-firebase login
-```
-
-From the repository root, link your Firebase project and deploy:
-
-```bash
-firebase use --add    # select your Firebase project (saved to local gitignored .firebaserc)
-firebase deploy
-```
-
-That's it! Because Firebase Hosting serves `/__/firebase/init.json` automatically on your own domain, **you do not need to edit any config file or run a build step** before deploying. Your live URL will be `https://<your-project-id>.web.app`.
-
-*(If you ever need to rebuild the self-hosted Firebase SDK bundle after updating the `firebase` devDependency, run `npm install && npm run build:sdk`.)*
-
-### 6. Optional: Enable Firestore Automatic 7-Day TTL Policy
-
-Every booking, request, and availability window already includes an `expireAt` timestamp set to `endMs + 7 days`, and the app also cleans up expired records automatically in the background. To let Firestore purge expired documents server-side too (free on Spark):
-
-1. Open **Firestore Database → Time-to-live (TTL)** in the Firebase Console.
-2. Add a TTL policy on field **`expireAt`** for collections:
-   - `bookings`
-   - `requests`
-   - `availabilityWindows`
-
-### 7. Optional: Customize Spot Labels or Ownership Without Redeploying
-
-To rename any spot label or change default apartment ownership later in Firestore, create a document at **`config/layoutOverrides`** in the Firebase Console:
-
-```json
-{
-  "spotLabels": {
-    "26": "26"
-  },
-  "spotOwners": {
-    "26": "D7"
-  }
-}
-```
+- **Ei evästeitä, ei analytiikkaa, ei seurantaa.**
+- **Ei henkilötietoja:** Sovellus ei kerää nimiä, puhelinnumeroita, sähköpostiosoitteita eikä rekisterinumeroita — vain asuntotunnukset ja pysäköintiajat.
+- **Tiedot Suomessa:** Sovellus toimii Firebasessa ja pysäköintitiedot tallennetaan Suomeen.
+- **Automaattinen poisto:** Menneet varaukset, pyynnöt ja vapaat ajat poistuvat automaattisesti 7 päivän kuluttua.
 
 ---
 
-## Local Development, Tests & Optional Self-Hosting (Node / Docker)
+## In English
 
-The repository still includes a lightweight local Node.js + SQLite server (`src/server.js`, requires Node `>= 22.5`) for fast local development, automated testing, or optional self-hosting on a Finnish VPS/Debian server:
+An easy, privacy-friendly guest parking app for housing community residents. Works directly in your phone or computer browser — no app store download and no personal account required.
 
-```bash
-# Run automated tests (API, 16+ char password gate, FI/EN parity, zero external URLs)
-npm test
+### Getting Started (Once per Device)
 
-# Start local dev server (generates a temporary 24-char password if COMMUNITY_PASSWORD is unset)
-COMMUNITY_PASSWORD="replace-with-your-16-char-secret" DATA_DIR=./data npm start
-```
+1. **Open the app link** on your phone or computer.
+2. **Enter the shared community password** (shared by your housing community / WhatsApp group). You only enter it once per device, and your browser's password manager can remember it for you.
+3. **Choose your apartment and default parking spot.** You can change these anytime later from the **Apt** button in the top bar.
 
-For optional Docker self-hosting, copy `.env.example` to `.env`, set a 16+ character `COMMUNITY_PASSWORD`, and run `docker compose up -d --build`.
+### How to Use the App
+
+The app has four simple tabs:
+
+- **Book**
+  - Pick a date and time (or tap **Today**, **Tomorrow**, or **Weekend**).
+  - View available spots as a simple **List** or on the interactive **Courtyard Map**.
+  - Tap any free spot and confirm your booking — no WhatsApp messages needed when a neighbor has already opened their spot.
+  - If no spots are free for your time, tap **Ask neighbors for a spot** to post a request and share it to the community WhatsApp group.
+- **Requests**
+  - See open neighbor requests and your own open requests.
+  - Help a neighbor in one tap (**Offer my spot**). Remember to react 👍 to the original WhatsApp message so everyone knows it is filled.
+- **Bookings**
+  - See your upcoming bookings along with the full courtyard schedule of reserved and open spots.
+  - If your plans change, you can cancel your booking anytime in one tap.
+- **My Space**
+  - Your spot stays **Closed (private)** by default — nobody can book it unless you open it.
+  - When you are away and happy to share it, tap **Open my spot for neighbors** and pick the free time window.
+  - **Plans changed?** Tap **Reclaim spot** anytime. Your spot returns to you immediately, your neighbor's request automatically re-opens on the board, and a ready-made WhatsApp message is prepared for you to send.
+
+### Courtyard Map Symbols
+
+- **✓ Free** — Opened by the owner and ready to book right away.
+- **Car / Reserved** — Already booked for the selected time.
+- **Dashed / Closed** — Private spot not currently open for booking.
+- **★ Your spot** — Your own parking bay.
+
+### Language, Settings & Signing Out
+
+- **Switch language:** Tap **FI / EN** in the top bar anytime.
+- **Apartment & default spot:** Tap the **Apt** button in the top bar to change your apartment, update your default spot, or sign out on this device.
+
+### Privacy
+
+- **No cookies, no analytics, and no tracking.**
+- **No personal data:** The app never collects names, phone numbers, email addresses, or license plates — only apartment codes and parking times.
+- **Hosted on Firebase (data stored in Finland):** Parking data is stored in Finland.
+- **Automatic cleanup:** Past bookings, requests, and open windows are automatically deleted after 7 days.

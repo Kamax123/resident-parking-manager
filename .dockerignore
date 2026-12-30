@@ -1,0 +1,7 @@
+.git
+.gitignore
+.env
+data/
+tests/
+README.md
+node_modules/

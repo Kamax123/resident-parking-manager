@@ -1,0 +1,16 @@
+{
+  "name": "resident-parking-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Privacy-first bilingual guest parking manager for a housing community",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node --no-warnings src/server.js",
+    "dev": "node --watch --no-warnings src/server.js",
+    "test": "node --no-warnings --test tests/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

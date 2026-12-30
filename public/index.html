@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="fi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="description" content="Private community guest parking map and request board for residents." />
+  <title>Vieraspysäköinti · Community Parking</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='20' font-weight='800' fill='%23ffffff'%3EP%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <!-- Sticky Top Navigation -->
+  <header class="topbar" id="topbar">
+    <div class="topbar-inner">
+      <a href="/" class="brand" id="brandLink">
+        <span class="brand-mark" aria-hidden="true">P</span>
+        <span class="brand-title" id="brandTitle">Vieraspysäköinti</span>
+      </a>
+      <div class="topbar-controls">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" class="lang-btn" id="langBtnFi" data-lang="fi">FI</button>
+          <span class="lang-sep" aria-hidden="true">|</span>
+          <button type="button" class="lang-btn" id="langBtnEn" data-lang="en">EN</button>
+        </div>
+        <button type="button" class="apt-pill hidden" id="aptSettingsBtn" aria-label="Apartment settings">
+          <span class="apt-dot" aria-hidden="true"></span>
+          <span id="aptPillLabel">As. D7</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- PIN & Apartment Gate (shown when not yet unlocked on this device) -->
+  <main class="gate-shell hidden" id="gateView">
+    <section class="gate-card">
+      <div class="gate-eyebrow" id="gateEyebrow">Taloyhtiön vieraspysäköinti</div>
+      <h1 class="gate-heading" id="gateHeading">Kirjaudu sisään PIN-koodilla</h1>
+      <p class="gate-sub" id="gateSub">Ei tunnuksia tai salasanoja — valitse vain asuntosi ja syötä taloyhtiön yhteinen PIN-koodi.</p>
+
+      <form id="pinForm" class="stack-md" novalidate>
+        <div class="field">
+          <label for="pinInput" id="pinLabel">Taloyhtiön PIN-koodi</label>
+          <input
+            type="password"
+            id="pinInput"
+            name="pin"
+            inputmode="text"
+            autocomplete="off"
+            required
+            placeholder="••••"
+          />
+        </div>
+        <p class="form-error hidden" id="pinError" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-full" id="pinSubmitBtn">Jatka</button>
+      </form>
+
+      <form id="aptSelectForm" class="stack-md hidden" novalidate>
+        <div class="field">
+          <label for="gateAptSelect" id="gateAptLabel">Valitse asuntosi</label>
+          <select id="gateAptSelect" required></select>
+        </div>
+        <div class="field">
+          <label for="gateSpotSelect" id="gateSpotLabel">Oletuspaikka, jota yleensä lainaat</label>
+          <select id="gateSpotSelect" required></select>
+          <p class="field-hint" id="gateSpotHint">Voit vaihtaa tätä myöhemmin milloin vain (esim. oma pihapaikka tai numeropaikka 22–29).</p>
+        </div>
+        <button type="submit" class="btn btn-primary btn-full" id="aptConfirmBtn">Avaa pysäköintisivu</button>
+      </form>
+
+      <p class="privacy-footnote" id="gatePrivacyNote">
+        Ei evästeitä tai seurantaa. Valintasi tallennetaan vain tämän laitteen localStorage-muistiin.
+      </p>
+    </section>
+  </main>
+
+  <!-- Main Authenticated Application -->
+  <main class="app-shell hidden" id="appView">
+    <!-- Deep-Link Request Spotlight (/r/:id) -->
+    <section class="spotlight-wrap hidden" id="deepLinkSection" aria-live="polite"></section>
+
+    <div class="workspace-grid">
+      <!-- Left Column: Interactive Courtyard Map -->
+      <section class="map-column" aria-labelledby="mapSectionTitle">
+        <div class="section-head-row">
+          <h1 class="page-h1" id="mapSectionTitle">Pihakartta</h1>
+          <span class="live-indicator" id="liveIndicator" title="Live updates">
+            <span class="live-dot" aria-hidden="true"></span>
+            <span id="liveLabel">Reaaliaikainen</span>
+          </span>
+        </div>
+
+        <!-- Time Interval Picker -->
+        <div class="card filter-card">
+          <div class="quick-chips" id="quickChips">
+            <button type="button" class="chip" data-preset="today" id="chipToday">Tänään</button>
+            <button type="button" class="chip" data-preset="tomorrow" id="chipTomorrow">Huomenna</button>
+            <button type="button" class="chip" data-preset="weekend" id="chipWeekend">Viikonloppu</button>
+          </div>
+          <div class="filter-inputs">
+            <div class="field-compact">
+              <label for="filterDate" id="filterDateLabel">Päivä</label>
+              <input type="date" id="filterDate" />
+            </div>
+            <div class="field-compact">
+              <label for="filterStart" id="filterStartLabel">Alkaa</label>
+              <input type="time" id="filterStart" step="1800" />
+            </div>
+            <div class="field-compact">
+              <label for="filterEnd" id="filterEndLabel">Päättyy</label>
+              <input type="time" id="filterEnd" step="1800" />
+            </div>
+          </div>
+        </div>
+
+        <!-- Live Counters -->
+        <div class="stats-row" id="mapStatsRow">
+          <span class="stat-pill"><span class="dot dot-free"></span><span id="statFree">0 vapaana</span></span>
+          <span class="stat-pill"><span class="dot dot-taken"></span><span id="statTaken">0 varattu</span></span>
+          <span class="stat-pill"><span class="dot dot-closed"></span><span id="statClosed">29 suljettu</span></span>
+        </div>
+
+        <!-- Interactive Courtyard SVG Map -->
+        <div class="card map-card">
+          <div class="map-viewport" id="mapContainer" role="region" aria-label="Courtyard parking map"></div>
+          <div class="map-legend">
+            <span class="legend-item"><span class="legend-swatch swatch-free"></span><span id="legFree">Vapaa</span></span>
+            <span class="legend-item"><span class="legend-swatch swatch-taken"></span><span id="legTaken">Varattu</span></span>
+            <span class="legend-item"><span class="legend-swatch swatch-closed"></span><span id="legClosed">Suljettu</span></span>
+          </div>
+        </div>
+
+        <!-- Contextual Selected Spot Card -->
+        <div class="card spot-detail-card" id="spotDetailCard" aria-live="polite"></div>
+      </section>
+
+      <!-- Right Column: Actions + Today & Upcoming Feed -->
+      <section class="feed-column" aria-label="Parking requests and bookings">
+        <div class="primary-actions">
+          <button type="button" class="btn btn-primary" id="openRequestModalBtn">+ Pyydä autopaikkaa</button>
+          <button type="button" class="btn btn-secondary" id="openAvailModalBtn">Avaa oma paikka vapaaksi</button>
+        </div>
+
+        <!-- Open Requests -->
+        <div class="feed-group">
+          <div class="feed-heading" id="openRequestsHeading">AVOIMET PYYNNÖT (0)</div>
+          <div class="card-list" id="openRequestsList"></div>
+        </div>
+
+        <!-- Confirmed Bookings -->
+        <div class="feed-group">
+          <div class="feed-heading" id="confirmedBookingsHeading">VAHVISTETUT VARAUKSET (0)</div>
+          <div class="card-list" id="confirmedBookingsList"></div>
+        </div>
+
+        <!-- Active Auto-Approved Open Windows -->
+        <div class="feed-group">
+          <div class="feed-heading" id="openWindowsHeading">AVATUT VAPAAT AJAT (0)</div>
+          <div class="card-list" id="openWindowsList"></div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Modal Backdrop & Dialogs -->
+  <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true">
+    <div class="modal-card" id="modalCard"></div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>

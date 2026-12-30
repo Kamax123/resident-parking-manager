@@ -1,0 +1,17 @@
+services:
+  resident-parking-manager:
+    build: .
+    container_name: resident-parking-manager
+    restart: unless-stopped
+    ports:
+      - "5050:5050"
+    environment:
+      - PORT=5050
+      - HOST=0.0.0.0
+      - DATA_DIR=/data
+      - COMMUNITY_PIN=${COMMUNITY_PIN:-change-me}
+      - RETENTION_DAYS=${RETENTION_DAYS:-7}
+      - PUBLIC_URL=${PUBLIC_URL:-}
+      - TZ=Europe/Helsinki
+    volumes:
+      - /srv/docker/appdata/resident-parking-manager:/data

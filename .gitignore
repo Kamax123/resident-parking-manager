@@ -1,5 +1,7 @@
 .env
 /data/
+.firebase/
+.firebaserc
 node_modules/
 *.sqlite
 *.sqlite-wal

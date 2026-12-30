@@ -9,13 +9,15 @@ function makeTempDir() {
   return fs.mkdtempSync(path.join(os.tmpdir(), 'rpm-test-'));
 }
 
+const TEST_PASSWORD = 'TestCommunityPass!2026';
+
 async function startTestServer(extraEnv = {}) {
   const dataDir = makeTempDir();
   const app = createApp({
     PORT: '0',
     HOST: '127.0.0.1',
     DATA_DIR: dataDir,
-    COMMUNITY_PIN: '4242',
+    COMMUNITY_PASSWORD: TEST_PASSWORD,
     RETENTION_DAYS: '7',
     ...extraEnv,
   });
@@ -54,7 +56,7 @@ async function api(baseUrl, pathname, { method = 'GET', token = '', body = undef
   return { status: res.status, headers: res.headers, json, text };
 }
 
-test('Privacy headers, zero Set-Cookie, PIN verification & rate limiting', async () => {
+test('Privacy headers, zero Set-Cookie, 16+ char password verification & rate limiting', async () => {
   const ctx = await startTestServer();
   try {
     const health = await api(ctx.baseUrl, '/api/health');
@@ -71,28 +73,37 @@ test('Privacy headers, zero Set-Cookie, PIN verification & rate limiting', async
     const unauth = await api(ctx.baseUrl, '/api/bootstrap');
     assert.equal(unauth.status, 401);
 
-    // Wrong PIN returns 401
-    const badPin = await api(ctx.baseUrl, '/api/auth/verify', {
+    // Short password (<16 chars) rejected with 400 PASSWORD_TOO_SHORT
+    const shortPwd = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '0000' },
+      body: { password: 'too-short' },
     });
-    assert.equal(badPin.status, 401);
-    assert.equal(badPin.headers.get('set-cookie'), null);
+    assert.equal(shortPwd.status, 400);
+    assert.equal(shortPwd.json.error, 'PASSWORD_TOO_SHORT');
 
-    // Correct PIN issues bearer token without any cookie
-    const goodPin = await api(ctx.baseUrl, '/api/auth/verify', {
+    // Wrong 16+ char password returns 401 INVALID_PASSWORD
+    const badPwd = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '4242' },
+      body: { password: 'WrongCommunityPassword99' },
     });
-    assert.equal(goodPin.status, 200);
-    assert.ok(goodPin.json.token);
-    assert.equal(goodPin.headers.get('set-cookie'), null);
-    assert.equal(goodPin.json.spots.length, 29);
-    assert.equal(goodPin.json.apartments.length, 19);
+    assert.equal(badPwd.status, 401);
+    assert.equal(badPwd.json.error, 'INVALID_PASSWORD');
+    assert.equal(badPwd.headers.get('set-cookie'), null);
+
+    // Correct 16+ char password issues bearer token without any cookie
+    const goodPwd = await api(ctx.baseUrl, '/api/auth/verify', {
+      method: 'POST',
+      body: { password: TEST_PASSWORD },
+    });
+    assert.equal(goodPwd.status, 200);
+    assert.ok(goodPwd.json.token);
+    assert.equal(goodPwd.headers.get('set-cookie'), null);
+    assert.equal(goodPwd.json.spots.length, 29);
+    assert.equal(goodPwd.json.apartments.length, 19);
 
     // Verify default labels: house-front D6 and courtyard island 26
-    const spotD6 = goodPin.json.spots.find((s) => s.id === 'D6');
-    const spot26 = goodPin.json.spots.find((s) => s.id === '26');
+    const spotD6 = goodPwd.json.spots.find((s) => s.id === 'D6');
+    const spot26 = goodPwd.json.spots.find((s) => s.id === '26');
     assert.equal(spotD6.label, 'D6');
     assert.equal(spotD6.planId, 'AP7');
     assert.equal(spot26.label, '26');
@@ -100,10 +111,16 @@ test('Privacy headers, zero Set-Cookie, PIN verification & rate limiting', async
 
     // Rate limiting after 10 failed attempts
     for (let i = 0; i < 10; i++) {
-      const r = await api(ctx.baseUrl, '/api/auth/verify', { method: 'POST', body: { pin: '9999' } });
+      const r = await api(ctx.baseUrl, '/api/auth/verify', {
+        method: 'POST',
+        body: { password: 'WrongCommunityPassword99' },
+      });
       assert.equal(r.status, 401);
     }
-    const blocked = await api(ctx.baseUrl, '/api/auth/verify', { method: 'POST', body: { pin: '4242' } });
+    const blocked = await api(ctx.baseUrl, '/api/auth/verify', {
+      method: 'POST',
+      body: { password: TEST_PASSWORD },
+    });
     assert.equal(blocked.status, 429);
   } finally {
     await ctx.cleanup();
@@ -115,7 +132,7 @@ test('Auto-approved availability window, partial booking, and reclaim split', as
   try {
     const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '4242' },
+      body: { password: TEST_PASSWORD },
     });
     const token = auth.token;
 
@@ -227,7 +244,7 @@ test('Request + WhatsApp deep-link offer, double-offer 409 protection, reclaim &
   try {
     const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '4242' },
+      body: { password: TEST_PASSWORD },
     });
     const token = auth.token;
 
@@ -324,7 +341,7 @@ test('Partial multi-day weekend booking tracks remaining free segments accuratel
   try {
     const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '4242' },
+      body: { password: TEST_PASSWORD },
     });
     const token = auth.token;
 
@@ -395,7 +412,7 @@ test('Automated random assignment on request and auto-fulfill when opening a fre
   try {
     const { json: auth } = await api(ctx.baseUrl, '/api/auth/verify', {
       method: 'POST',
-      body: { pin: '4242' },
+      body: { password: TEST_PASSWORD },
     });
     const token = auth.token;
 

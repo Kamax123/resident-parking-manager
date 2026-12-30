@@ -8,9 +8,14 @@
   "scripts": {
     "start": "node --no-warnings src/server.js",
     "dev": "node --watch --no-warnings src/server.js",
+    "build:sdk": "node scripts/build-firebase-sdk.mjs",
     "test": "node --no-warnings --test tests/*.test.js"
   },
   "engines": {
     "node": ">=22.5.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "firebase": "^13.5.1"
   }
 }

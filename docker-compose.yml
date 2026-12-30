@@ -9,7 +9,7 @@ services:
       - PORT=5050
       - HOST=0.0.0.0
       - DATA_DIR=/data
-      - COMMUNITY_PIN=${COMMUNITY_PIN:-change-me}
+      - COMMUNITY_PASSWORD=${COMMUNITY_PASSWORD:-}
       - RETENTION_DAYS=${RETENTION_DAYS:-7}
       - PUBLIC_URL=${PUBLIC_URL:-}
       - TZ=Europe/Helsinki

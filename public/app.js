@@ -1,16 +1,18 @@
 import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js';
 import { renderYardMap } from './map.js';
+import { createDataClient } from './dataClient.js';
 
 const STORAGE = {
-  token: 'rpm_token',
   apt: 'rpm_apt',
   lang: 'rpm_lang',
   defaultSpot: 'rpm_default_spot',
 };
 
+let dataClient = null;
+
 const state = {
   lang: localStorage.getItem(STORAGE.lang) === 'en' ? 'en' : 'fi',
-  token: localStorage.getItem(STORAGE.token) || '',
+  authenticated: false,
   apt: localStorage.getItem(STORAGE.apt) || '',
   defaultSpot: localStorage.getItem(STORAGE.defaultSpot) || '',
   publicUrl: '',
@@ -24,6 +26,7 @@ const state = {
 
   gateStep: 'pin', // 'pin' | 'apt'
   pinVisible: false,
+  pinError: null,
 
   activeTab: 'book',      // 'book' | 'requests' | 'bookings' | 'space'
   mobileBookView: 'list', // 'list' | 'map'
@@ -41,7 +44,7 @@ const state = {
   deepLinkRequestId: parseDeepLinkRequestId(),
   deepLinkData: null,
 
-  eventSource: null,
+  realtimeUnsub: null,
   isOffline: false,
 
   lastModalTrigger: null,
@@ -103,8 +106,8 @@ function nextSlotAfter(slot, hoursAhead = 2) {
 }
 
 function parseDeepLinkRequestId() {
-  const match = window.location.pathname.match(/^\/r\/(\d+)\/?$/);
-  return match ? Number.parseInt(match[1], 10) : null;
+  const match = window.location.pathname.match(/^\/r\/([A-Za-z0-9_-]+)\/?$/);
+  return match ? match[1] : null;
 }
 
 function t() {
@@ -154,7 +157,11 @@ function mapErrorMessage(err) {
   const dict = t();
   if (!err || !err.code) return dict.errGeneric;
   switch (err.code) {
-    case 'INVALID_PIN': return dict.errInvalidPin;
+    case 'INVALID_PIN':
+    case 'INVALID_PASSWORD': return dict.errInvalidPassword;
+    case 'PASSWORD_TOO_SHORT': return dict.errPasswordTooShort;
+    case 'AUTH_NOT_CONFIGURED': return dict.errAuthNotConfigured;
+    case 'NETWORK_ERROR': return dict.errNetworkError;
     case 'RATE_LIMITED': return dict.errRateLimited;
     case 'REQUEST_ALREADY_FILLED': return dict.errAlreadyFilled;
     case 'SPOT_ALREADY_BOOKED': return dict.errSpotBooked;
@@ -165,33 +172,6 @@ function mapErrorMessage(err) {
     case 'INVALID_INTERVAL': return dict.errInvalidTime;
     default: return err.message || dict.errGeneric;
   }
-}
-
-async function apiFetch(pathname, { method = 'GET', body = undefined, skipAuth = false } = {}) {
-  const headers = {};
-  if (!skipAuth && state.token) {
-    headers.Authorization = `Bearer ${state.token}`;
-  }
-  if (body !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  const res = await fetch(pathname, {
-    method,
-    headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    if (res.status === 401 && !skipAuth) {
-      clearSession(false);
-    }
-    const err = new Error(data.message || 'Request failed');
-    err.status = res.status;
-    err.code = data.error;
-    err.data = data;
-    throw err;
-  }
-  return data;
 }
 
 function getBaseShareUrl() {
@@ -364,7 +344,7 @@ function setLanguage(lang) {
   localStorage.setItem(STORAGE.lang, state.lang);
   document.documentElement.lang = state.lang;
   renderStaticLabels();
-  if (state.token && state.apt && state.layout) {
+  if (state.authenticated && state.apt && state.layout) {
     renderAll();
   }
 }
@@ -378,6 +358,11 @@ function renderGateLabels() {
 
   document.getElementById('pinLabel').textContent = dict.pinLabel;
   document.getElementById('pinInput').placeholder = dict.pinPlaceholder;
+  document.getElementById('pinHint').textContent = dict.pinHint;
+  const errEl = document.getElementById('pinError');
+  if (state.pinError && !errEl.classList.contains('hidden')) {
+    errEl.textContent = mapErrorMessage(state.pinError);
+  }
   const toggleBtn = document.getElementById('pinToggleBtn');
   toggleBtn.textContent = state.pinVisible ? dict.pinHide : dict.pinShow;
   toggleBtn.setAttribute('aria-label', state.pinVisible ? dict.pinHideAria : dict.pinShowAria);
@@ -526,64 +511,60 @@ function showGate(step = 'pin') {
   }
 }
 
-function clearSession(reloadGate = true) {
-  localStorage.removeItem(STORAGE.token);
+async function clearSession(reloadGate = true) {
   localStorage.removeItem(STORAGE.apt);
   localStorage.removeItem(STORAGE.defaultSpot);
-  state.token = '';
+  state.authenticated = false;
   state.apt = '';
   state.defaultSpot = '';
   state.selectedSpotId = null;
-  disconnectSSE();
+  disconnectRealtime();
+  if (dataClient) {
+    try {
+      await dataClient.signOut();
+    } catch {
+      // ignore sign-out error
+    }
+  }
+  const pinInput = document.getElementById('pinInput');
+  if (pinInput) pinInput.value = '';
   if (reloadGate) showGate('pin');
 }
 
 function setOfflineState(offline) {
   state.isOffline = offline;
   const banner = document.getElementById('offlineBanner');
-  banner.classList.toggle('hidden', !offline || !state.token);
+  banner.classList.toggle('hidden', !offline || !state.authenticated);
 }
 
-function disconnectSSE() {
-  if (state.eventSource) {
-    state.eventSource.close();
-    state.eventSource = null;
+function disconnectRealtime() {
+  if (state.realtimeUnsub) {
+    try {
+      state.realtimeUnsub();
+    } catch {
+      // ignore
+    }
+    state.realtimeUnsub = null;
   }
   setOfflineState(false);
 }
 
-async function connectSSE() {
-  disconnectSSE();
-  if (!state.token) return;
-  try {
-    const { ticket } = await apiFetch('/api/events/ticket', { method: 'POST' });
-    const es = new EventSource(`/api/events?ticket=${encodeURIComponent(ticket)}`);
-    state.eventSource = es;
-
-    es.addEventListener('connected', () => {
-      setOfflineState(false);
-    });
-
-    es.addEventListener('state-changed', () => {
+function connectRealtime() {
+  disconnectRealtime();
+  if (!state.authenticated || !dataClient) return;
+  state.realtimeUnsub = dataClient.subscribeRealtime({
+    onChange: () => {
       refreshAll();
-    });
-
-    es.onerror = () => {
-      setOfflineState(true);
-      es.close();
-      state.eventSource = null;
-      if (state.token) {
-        setTimeout(() => connectSSE(), 4000);
-      }
-    };
-  } catch {
-    setOfflineState(true);
-  }
+    },
+    onConnectionChange: (offline) => {
+      setOfflineState(offline);
+    },
+  });
 }
 
 async function refreshAll() {
-  if (!state.token) return;
-  const data = await apiFetch(`/api/bootstrap?start=${state.queryStartMs}&end=${state.queryEndMs}`);
+  if (!state.authenticated || !dataClient) return;
+  const data = await dataClient.getBootstrap(state.queryStartMs, state.queryEndMs);
   state.layout = data.layout;
   state.apartmentSettings = data.apartmentSettings || {};
   state.spotStates = data.spotStates || {};
@@ -598,7 +579,7 @@ async function refreshAll() {
 
   if (state.deepLinkRequestId) {
     try {
-      state.deepLinkData = await apiFetch(`/api/requests/${state.deepLinkRequestId}`);
+      state.deepLinkData = await dataClient.getRequestById(state.deepLinkRequestId);
     } catch {
       state.deepLinkData = null;
     }
@@ -1888,10 +1869,7 @@ function openRequestModal() {
     }
 
     try {
-      const created = await apiFetch('/api/requests', {
-        method: 'POST',
-        body: { requesterApt: state.apt, startMs, endMs, note },
-      });
+      const created = await dataClient.createRequest({ requesterApt: state.apt, startMs, endMs, note });
 
       if (created.autoAssigned && created.booking) {
         const b = created.booking;
@@ -2052,10 +2030,7 @@ function openAvailabilityModal(preselectedSpotId = null) {
     }
 
     try {
-      const created = await apiFetch('/api/availability', {
-        method: 'POST',
-        body: { spotId, ownerApt: state.apt, startMs, endMs, note },
-      });
+      const created = await dataClient.createAvailability({ spotId, ownerApt: state.apt, startMs, endMs, note });
       state.selectedSpotId = spotId;
       closeModal();
       const autoCount = created.autoFulfilledBookings?.length || 0;
@@ -2242,15 +2217,12 @@ function openReserveModal(spotId, availWindow = null) {
     }
 
     try {
-      await apiFetch('/api/bookings/instant', {
-        method: 'POST',
-        body: {
-          spotId,
-          borrowerApt: state.apt,
-          startMs,
-          endMs,
-          note,
-        },
+      await dataClient.createInstantBooking({
+        spotId,
+        borrowerApt: state.apt,
+        startMs,
+        endMs,
+        note,
       });
       closeModal();
       showToast(dict.toastBooked(label));
@@ -2302,10 +2274,7 @@ function openSettingsModal() {
     const newApt = aptSel.value;
     const newSpot = spotSel.value;
     try {
-      await apiFetch(`/api/apartments/${encodeURIComponent(newApt)}/settings`, {
-        method: 'PUT',
-        body: { defaultSpotId: newSpot },
-      });
+      await dataClient.setApartmentDefaultSpot(newApt, newSpot);
       state.apt = newApt;
       state.defaultSpot = newSpot;
       localStorage.setItem(STORAGE.apt, newApt);
@@ -2339,10 +2308,7 @@ function confirmOfferSpot(req, spotId) {
     isDanger: false,
     onConfirm: async () => {
       try {
-        const res = await apiFetch(`/api/requests/${req.id}/offer`, {
-          method: 'POST',
-          body: { lenderApt: state.apt, spotId },
-        });
+        const res = await dataClient.offerSpotForRequest(req.id, { lenderApt: state.apt, spotId });
         await refreshAll();
         openModal(
           dict.modalOfferedTitle,
@@ -2380,10 +2346,7 @@ function confirmReclaimBooking(booking) {
     isDanger: true,
     onConfirm: async () => {
       try {
-        const res = await apiFetch(`/api/bookings/${booking.id}/reclaim`, {
-          method: 'POST',
-          body: { lenderApt: state.apt },
-        });
+        const res = await dataClient.reclaimBooking(booking.id, { lenderApt: state.apt });
         await refreshAll();
 
         const reopened = res.reopenedRequest;
@@ -2430,10 +2393,7 @@ function confirmCancelBooking(booking) {
     isDanger: true,
     onConfirm: async () => {
       try {
-        await apiFetch(`/api/bookings/${booking.id}/cancel`, {
-          method: 'POST',
-          body: { borrowerApt: state.apt },
-        });
+        await dataClient.cancelBookingByBorrower(booking.id, { borrowerApt: state.apt });
         closeModal();
         showToast(dict.toastBookingCancelled);
         await refreshAll();
@@ -2457,9 +2417,7 @@ function confirmCloseAvailability(win) {
     isDanger: true,
     onConfirm: async () => {
       try {
-        await apiFetch(`/api/availability/${win.id}?ownerApt=${encodeURIComponent(state.apt)}`, {
-          method: 'DELETE',
-        });
+        await dataClient.cancelAvailability(win.id, { ownerApt: state.apt });
         closeModal();
         showToast(dict.toastAvailClosed);
         await refreshAll();
@@ -2483,9 +2441,9 @@ function confirmCancelRequest(req) {
     isDanger: true,
     onConfirm: async () => {
       try {
-        await apiFetch(`/api/requests/${req.id}`, { method: 'DELETE' });
+        await dataClient.cancelRequest(req.id);
         closeModal();
-        if (state.deepLinkRequestId === req.id) {
+        if (String(state.deepLinkRequestId) === String(req.id)) {
           clearDeepLink();
         }
         showToast(dict.toastReqCancelled);
@@ -2507,9 +2465,9 @@ function confirmSignOut() {
     confirmLabel: dict.confirmSignOutYes,
     cancelLabel: dict.confirmSignOutNo,
     isDanger: true,
-    onConfirm: () => {
+    onConfirm: async () => {
       closeModal();
-      clearSession(true);
+      await clearSession(true);
     },
   });
 }
@@ -2641,46 +2599,49 @@ function wireEvents() {
   filterStartEl.addEventListener('change', () => onFilterChange('filterStart'));
   filterEndEl.addEventListener('change', () => onFilterChange('filterEnd'));
 
-  // Gate Step 1: PIN form
+  function populateGateStep2(apartments, spots) {
+    const aptSel = document.getElementById('gateAptSelect');
+    const spotSel = document.getElementById('gateSpotSelect');
+    const initialApt = state.apt || apartments[0]?.id || 'D7';
+    populateAptSelect(aptSel, apartments, initialApt);
+    const initialSpot =
+      state.apartmentSettings[initialApt] ||
+      apartments.find((a) => a.id === initialApt)?.defaultSpot ||
+      '26';
+    populateSpotSelect(spotSel, getSelectableDefaultSpots(initialApt, spots), initialSpot);
+
+    aptSel.onchange = () => {
+      const chosen = aptSel.value;
+      const suggested =
+        state.apartmentSettings[chosen] ||
+        apartments.find((a) => a.id === chosen)?.defaultSpot ||
+        '26';
+      populateSpotSelect(spotSel, getSelectableDefaultSpots(chosen, spots), suggested);
+    };
+  }
+
+  // Gate Step 1: Community password form
   document.getElementById('pinForm').addEventListener('submit', async (evt) => {
     evt.preventDefault();
     const errEl = document.getElementById('pinError');
+    const submitBtn = document.getElementById('pinSubmitBtn');
+    state.pinError = null;
     errEl.classList.add('hidden');
-    const pin = document.getElementById('pinInput').value.trim();
+    const password = document.getElementById('pinInput').value.trim();
 
+    submitBtn.disabled = true;
     try {
-      const res = await apiFetch('/api/auth/verify', {
-        method: 'POST',
-        body: { pin },
-        skipAuth: true,
-      });
-      state.token = res.token;
+      const res = await dataClient.signIn(password);
+      state.authenticated = true;
       state.apartmentSettings = res.apartmentSettings || {};
-      localStorage.setItem(STORAGE.token, res.token);
-
-      const aptSel = document.getElementById('gateAptSelect');
-      const spotSel = document.getElementById('gateSpotSelect');
-      const initialApt = state.apt || res.apartments[0]?.id || 'D7';
-      populateAptSelect(aptSel, res.apartments, initialApt);
-      const initialSpot =
-        state.apartmentSettings[initialApt] ||
-        res.apartments.find((a) => a.id === initialApt)?.defaultSpot ||
-        '26';
-      populateSpotSelect(spotSel, getSelectableDefaultSpots(initialApt, res.spots), initialSpot);
-
-      aptSel.onchange = () => {
-        const chosen = aptSel.value;
-        const suggested =
-          state.apartmentSettings[chosen] ||
-          res.apartments.find((a) => a.id === chosen)?.defaultSpot ||
-          '26';
-        populateSpotSelect(spotSel, getSelectableDefaultSpots(chosen, res.spots), suggested);
-      };
-
+      populateGateStep2(res.apartments, res.spots);
       showGate('apt');
     } catch (err) {
+      state.pinError = err;
       errEl.textContent = mapErrorMessage(err);
       errEl.classList.remove('hidden');
+    } finally {
+      submitBtn.disabled = false;
     }
   });
 
@@ -2696,24 +2657,24 @@ function wireEvents() {
     localStorage.setItem(STORAGE.defaultSpot, chosenSpot);
 
     try {
-      await apiFetch(`/api/apartments/${encodeURIComponent(chosenApt)}/settings`, {
-        method: 'PUT',
-        body: { defaultSpotId: chosenSpot },
-      });
+      await dataClient.setApartmentDefaultSpot(chosenApt, chosenSpot);
     } catch {
       // Proceed even if saving preference fails transiently
     }
 
     await enterApp();
   });
+
+  return { populateGateStep2 };
 }
 
 async function enterApp() {
   try {
     await refreshAll();
-    connectSSE();
+    connectRealtime();
   } catch (err) {
     if (err.status === 401) {
+      state.authenticated = false;
       showGate('pin');
     } else {
       showToast(mapErrorMessage(err), true);
@@ -2725,10 +2686,26 @@ async function boot() {
   document.documentElement.lang = state.lang;
   renderStaticLabels();
   initQueryWindowPreset('today');
-  wireEvents();
+  const { populateGateStep2 } = wireEvents();
 
-  if (state.token && state.apt) {
+  dataClient = await createDataClient();
+  dataClient.onAuthLost(() => {
+    state.authenticated = false;
+    disconnectRealtime();
+    showGate('pin');
+  });
+
+  const session = await dataClient.init();
+  state.authenticated = Boolean(session.authenticated);
+  if (session.apartmentSettings) {
+    state.apartmentSettings = session.apartmentSettings;
+  }
+
+  if (state.authenticated && state.apt) {
     await enterApp();
+  } else if (state.authenticated && session.layout) {
+    populateGateStep2(session.layout.apartments, session.layout.spots);
+    showGate('apt');
   } else {
     showGate('pin');
   }

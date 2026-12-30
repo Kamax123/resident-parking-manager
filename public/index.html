@@ -82,31 +82,33 @@
     <span id="offlineBannerText">Yhteys katkesi — yhdistetään uudelleen…</span>
   </div>
 
-  <!-- Screen 0: 2-Step Welcome / PIN Gate -->
+  <!-- Screen 0: 2-Step Welcome / Community Password Gate -->
   <main class="gate-shell hidden" id="gateView">
     <section class="gate-card">
       <div class="gate-step-pill" id="gateStepPill">Vaihe 1 / 2</div>
       <h1 class="gate-heading" id="gateHeading">Tervetuloa vieraspysäköintiin</h1>
-      <p class="gate-sub" id="gateSub">Syötä taloyhtiön yhteinen PIN-koodi. Et tarvitse käyttäjätunnusta.</p>
+      <p class="gate-sub" id="gateSub">Syötä taloyhtiön yhteinen salasana (väh. 16 merkkiä). Et tarvitse omaa tiliä.</p>
 
       <form id="pinForm" class="stack-lg" novalidate>
         <div class="field">
-          <label for="pinInput" id="pinLabel">Taloyhtiön PIN-koodi</label>
+          <label for="pinInput" id="pinLabel">Taloyhtiön salasana</label>
           <div class="pin-input-row">
             <input
               type="password"
               id="pinInput"
-              name="pin"
+              name="password"
               class="pin-input"
               inputmode="text"
-              autocomplete="off"
+              minlength="16"
+              autocomplete="current-password"
               required
-              placeholder="Syötä PIN-koodi"
+              placeholder="Syötä taloyhtiön salasana"
             />
-            <button type="button" class="btn btn-secondary pin-toggle-btn" id="pinToggleBtn" aria-pressed="false" aria-label="Näytä PIN-koodi">
+            <button type="button" class="btn btn-secondary pin-toggle-btn" id="pinToggleBtn" aria-pressed="false" aria-label="Näytä salasana">
               Näytä
             </button>
           </div>
+          <p class="field-hint" id="pinHint">Syötät salasanan vain kerran tälle laitteelle.</p>
         </div>
         <p class="form-error hidden" id="pinError" role="alert"></p>
         <button type="submit" class="btn btn-primary btn-lg btn-full" id="pinSubmitBtn">Jatka</button>

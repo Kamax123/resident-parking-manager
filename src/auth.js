@@ -51,9 +51,9 @@ export function createAuth(config) {
     failedAttempts.delete(getClientKey(req));
   }
 
-  function verifyPin(candidate) {
+  function verifyPassword(candidate) {
     if (typeof candidate !== 'string') return false;
-    const expectedBuf = Buffer.from(config.communityPin, 'utf8');
+    const expectedBuf = Buffer.from(config.communityPassword, 'utf8');
     const providedBuf = Buffer.from(candidate.trim(), 'utf8');
     if (expectedBuf.length !== providedBuf.length) {
       // Perform dummy comparison to avoid leaking length timing trivially
@@ -64,11 +64,11 @@ export function createAuth(config) {
   }
 
   function expectedToken() {
-    // Bind token to both the persistent secret and the current community PIN
-    // so changing COMMUNITY_PIN in .env immediately invalidates old tokens.
+    // Bind token to both the persistent secret and the current community password
+    // so changing COMMUNITY_PASSWORD immediately invalidates old tokens.
     return crypto
       .createHmac('sha256', config.tokenSecret)
-      .update(`rpm-v1:${config.communityPin}`)
+      .update(`rpm-v2:${config.communityPassword}`)
       .digest('base64url');
   }
 
@@ -86,7 +86,7 @@ export function createAuth(config) {
     const exp = Date.now() + 2 * 60 * 1000;
     const sig = crypto
       .createHmac('sha256', config.tokenSecret)
-      .update(`rpm-sse:${config.communityPin}:${exp}`)
+      .update(`rpm-sse:${config.communityPassword}:${exp}`)
       .digest('base64url');
     return `${exp}.${sig}`;
   }
@@ -100,7 +100,7 @@ export function createAuth(config) {
     if (!Number.isFinite(exp) || Date.now() > exp) return false;
     const expectedSig = crypto
       .createHmac('sha256', config.tokenSecret)
-      .update(`rpm-sse:${config.communityPin}:${exp}`)
+      .update(`rpm-sse:${config.communityPassword}:${exp}`)
       .digest('base64url');
     const a = Buffer.from(expectedSig, 'utf8');
     const b = Buffer.from(sig, 'utf8');
@@ -120,7 +120,8 @@ export function createAuth(config) {
     isRateLimited,
     recordFailure,
     clearFailures,
-    verifyPin,
+    verifyPassword,
+    verifyPin: verifyPassword,
     issueToken: expectedToken,
     verifyToken,
     createStreamTicket,

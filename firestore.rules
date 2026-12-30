@@ -1,0 +1,107 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function validInterval(data) {
+      return data.startMs is int
+        && data.endMs is int
+        && data.endMs > data.startMs
+        && (data.endMs - data.startMs) <= 2592000000; // max 30 days
+    }
+
+    function validNote(data) {
+      return !('note' in data) || (data.note is string && data.note.size() <= 80);
+    }
+
+    // Optional admin-only spot label / owner overrides (editable in Firebase Console)
+    match /config/{docId} {
+      allow read: if isSignedIn();
+      allow write: if false;
+    }
+
+    // Per-apartment default parking spot preference
+    match /apartmentSettings/{aptId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.apartmentId is string
+        && request.resource.data.apartmentId == aptId
+        && request.resource.data.defaultSpotId is string
+        && request.resource.data.defaultSpotId.size() <= 16
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+
+    // Owner-opened auto-approved availability windows
+    match /availabilityWindows/{windowId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.spotId is string
+        && request.resource.data.ownerApt is string
+        && request.resource.data.status == 'active'
+        && request.resource.data.createdAt is int
+        && validInterval(request.resource.data)
+        && validNote(request.resource.data);
+      allow update: if isSignedIn()
+        && request.resource.data.status in ['active', 'cancelled']
+        && request.resource.data.spotId == resource.data.spotId
+        && request.resource.data.ownerApt == resource.data.ownerApt;
+      allow delete: if isSignedIn();
+    }
+
+    // Resident parking requests
+    match /requests/{requestId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.requesterApt is string
+        && request.resource.data.status == 'open'
+        && request.resource.data.createdAt is int
+        && validInterval(request.resource.data)
+        && validNote(request.resource.data);
+      allow update: if isSignedIn()
+        && request.resource.data.status in ['open', 'filled', 'cancelled']
+        && request.resource.data.requesterApt == resource.data.requesterApt;
+      allow delete: if isSignedIn();
+    }
+
+    // Confirmed, cancelled, or reclaimed bookings
+    match /bookings/{bookingId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.spotId is string
+        && request.resource.data.lenderApt is string
+        && request.resource.data.borrowerApt is string
+        && request.resource.data.lenderApt != request.resource.data.borrowerApt
+        && request.resource.data.sourceType in ['availability', 'request']
+        && request.resource.data.status == 'confirmed'
+        && request.resource.data.createdAt is int
+        && validInterval(request.resource.data)
+        && validNote(request.resource.data);
+      allow update: if isSignedIn()
+        && request.resource.data.status in ['confirmed', 'reclaimed', 'cancelled']
+        && request.resource.data.spotId == resource.data.spotId
+        && request.resource.data.lenderApt == resource.data.lenderApt
+        && request.resource.data.borrowerApt == resource.data.borrowerApt;
+      allow delete: if isSignedIn();
+    }
+
+    // Per-spot transactional lock docs preventing overlapping bookings & windows
+    match /spotLocks/{spotId} {
+      allow read: if isSignedIn();
+      allow create, update: if isSignedIn()
+        && request.resource.data.spotId == spotId
+        && request.resource.data.activeBookings is list
+        && request.resource.data.activeWindows is list
+        && request.resource.data.updatedAt is int;
+      allow delete: if false;
+    }
+
+    // Deny everything else by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

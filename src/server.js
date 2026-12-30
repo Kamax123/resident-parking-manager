@@ -107,7 +107,7 @@ export function createApp(customEnv = process.env) {
   function requireAuth(req) {
     const token = auth.extractBearer(req);
     if (!auth.verifyToken(token)) {
-      throw new AppError(401, 'UNAUTHORIZED', 'Valid community PIN session required');
+      throw new AppError(401, 'UNAUTHORIZED', 'Valid community password session required');
     }
   }
 
@@ -156,15 +156,25 @@ export function createApp(customEnv = process.env) {
         return;
       }
 
-      // PIN verification (rate-limited, zero cookies)
+      // Firebase Hosting auto-config probe returns empty object in local Node mode (avoids 404 console noise)
+      if (method === 'GET' && pathname === '/__/firebase/init.json') {
+        return sendJson(res, 200, {});
+      }
+
+      // Community password verification (rate-limited, zero cookies)
       if (method === 'POST' && pathname === '/api/auth/verify') {
         if (auth.isRateLimited(req)) {
-          throw new AppError(429, 'RATE_LIMITED', 'Too many failed PIN attempts. Please try again in 15 minutes.');
+          throw new AppError(429, 'RATE_LIMITED', 'Too many failed password attempts. Please try again in 15 minutes.');
         }
         const body = await readJsonBody(req);
-        if (!auth.verifyPin(body.pin)) {
+        const candidate = typeof body.password === 'string' ? body.password : body.pin;
+        if (typeof candidate !== 'string' || candidate.trim().length < 16) {
           auth.recordFailure(req);
-          throw new AppError(401, 'INVALID_PIN', 'Incorrect community PIN');
+          throw new AppError(400, 'PASSWORD_TOO_SHORT', 'Community password must be at least 16 characters');
+        }
+        if (!auth.verifyPassword(candidate)) {
+          auth.recordFailure(req);
+          throw new AppError(401, 'INVALID_PASSWORD', 'Incorrect community password');
         }
         auth.clearFailures(req);
         return sendJson(res, 200, {
@@ -289,7 +299,7 @@ export function createApp(customEnv = process.env) {
       }
 
       // SPA routes (/ and /r/:id)
-      if (method === 'GET' && (pathname === '/' || /^\/r\/\d+\/?$/.test(pathname))) {
+      if (method === 'GET' && (pathname === '/' || /^\/r\/[A-Za-z0-9_-]+\/?$/.test(pathname))) {
         return serveStatic(res, 'index.html', 'no-cache');
       }
 
@@ -334,8 +344,11 @@ export function createApp(customEnv = process.env) {
 // Start directly when invoked as main entry point
 if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
   const { server, config } = createApp();
-  if (config.isDefaultPin) {
-    console.warn('[security] COMMUNITY_PIN not set — using development default "1234". Set COMMUNITY_PIN in .env before sharing.');
+  if (config.isGeneratedPassword) {
+    console.warn(`[security] COMMUNITY_PASSWORD not set — generated temporary dev password for this run: ${config.communityPassword}`);
+    console.warn('[security] Set a 16+ character COMMUNITY_PASSWORD in .env for persistent local hosting.');
+  } else if (config.isWeakPassword) {
+    console.warn('[security] COMMUNITY_PASSWORD is shorter than 16 characters — please use at least 16 characters.');
   }
   server.listen(config.port, config.host, () => {
     console.log(`[parking] Listening on http://${config.host}:${config.port} (data: ${config.dataDir}, retention: ${config.retentionDays}d)`);

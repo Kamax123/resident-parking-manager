@@ -53,8 +53,40 @@ export const DICT = {
     requestViaWaBtn: 'Pyydä paikkaa WhatsAppissa',
     ownOpenWindowHint: 'Tämä on oma avaamasi vapaa aikaväli.',
 
-    btnRequestSpot: '+ Pyydä autopaikkaa',
-    btnOpenMySpot: 'Avaa oma paikka vapaaksi',
+    btnRequestSpot: '+ Varaa uusi paikka',
+    btnOpenMySpot: 'Avaa oma paikka',
+
+    tabHome: 'Koti',
+    tabMine: 'Omat varaukset',
+    tabAll: 'Kaikki ajat',
+
+    myTabTitle: 'Omat varaukset',
+    myTabSubtitle: (apt) => `Asunnon ${apt} varaukset, lainaukset ja avatut paikat`,
+    myBookingsHeading: (n) => `OMAT VARAUKSET JA LAINAUKSET (${n})`,
+    myRequestsHeading: (n) => `OMAT AVOIMET PYYNNÖT (${n})`,
+    myWindowsHeading: (n) => `OMAT AVATUT PAIKAT (${n})`,
+    emptyMyBookings: 'Sinulla ei ole vielä tulevia varauksia tai lainauksia.',
+    emptyMyWindows: 'Et ole avannut omaa paikkaasi vapaaksi.',
+    badgeMyBooking: 'Oma varaus',
+    badgeLentOut: 'Lainattu naapurille',
+    lenderLine: (apt) => `Lainaaja: As. ${apt}`,
+    borrowerLine: (apt) => `Varaaja: As. ${apt}`,
+
+    allTabTitle: 'Kaikki varaukset ja avatut paikat',
+    allTabSubtitle: 'Kaikkien naapureiden varaukset, avatut paikat ja pyynnöt aikajärjestyksessä',
+    allFilterAll: (n) => `Kaikki (${n})`,
+    allFilterBookings: (n) => `Varaukset (${n})`,
+    allFilterWindows: (n) => `Avatut paikat (${n})`,
+    allFilterRequests: (n) => `Pyynnöt (${n})`,
+    emptyTimelineAll: 'Ei tulevia varauksia, avattuja paikkoja tai pyyntöjä.',
+    emptyTimelineBookings: 'Ei tulevia vahvistettuja varauksia.',
+    emptyTimelineWindows: 'Ei avattuja vapaita paikkoja juuri nyt.',
+    emptyTimelineRequests: 'Ei avoimia paikkapyyntöjä juuri nyt.',
+    dayToday: 'Tänään',
+    dayTomorrow: 'Huomenna',
+    badgeReserved: 'Varattu',
+    badgeOpenSpot: 'Avattu vapaa paikka',
+    badgeOpenRequest: 'Avoin pyyntö',
 
     openRequestsHeading: (n) => `AVOIMET PYYNNÖT (${n})`,
     confirmedBookingsHeading: (n) => `VAHVISTETUT VARAUKSET (${n})`,
@@ -85,7 +117,7 @@ export const DICT = {
     reclaimHint: 'Suunnitelmat muuttuivat? Voit ottaa paikkasi takaisin yhdellä painalluksella.',
     ownRequestNote: 'Tämä on oma pyyntösi. Jaa linkki WhatsApp-ryhmään, jotta naapuri voi tarjota paikkaansa.',
 
-    modalRequestTitle: 'Pyydä autopaikkaa',
+    modalRequestTitle: 'Varaa autopaikka',
     modalAvailTitle: 'Avaa oma paikka vapaaksi',
     modalReserveTitle: (spot) => `Varaa paikka ${spot}`,
     modalSettingsTitle: 'Omat asetukset',
@@ -208,8 +240,40 @@ export const DICT = {
     requestViaWaBtn: 'Request a Spot in WhatsApp',
     ownOpenWindowHint: 'This is your own open availability window.',
 
-    btnRequestSpot: '+ Request a Spot',
-    btnOpenMySpot: 'Open My Spot as Free',
+    btnRequestSpot: '+ Book a new spot',
+    btnOpenMySpot: 'Open my spot',
+
+    tabHome: 'Home',
+    tabMine: 'My Bookings',
+    tabAll: 'All Activity',
+
+    myTabTitle: 'My Bookings',
+    myTabSubtitle: (apt) => `Reservations, lent spots, and opened windows for Apt ${apt}`,
+    myBookingsHeading: (n) => `MY BOOKINGS & LENT SPOTS (${n})`,
+    myRequestsHeading: (n) => `MY OPEN REQUESTS (${n})`,
+    myWindowsHeading: (n) => `MY OPENED SPOTS (${n})`,
+    emptyMyBookings: 'You have no upcoming bookings or lent spots yet.',
+    emptyMyWindows: 'You have not opened your spot as free.',
+    badgeMyBooking: 'My booking',
+    badgeLentOut: 'Lent to neighbor',
+    lenderLine: (apt) => `From Apt ${apt}`,
+    borrowerLine: (apt) => `Booked by Apt ${apt}`,
+
+    allTabTitle: 'All Reservations & Opened Spots',
+    allTabSubtitle: 'Community bookings, opened free spots, and requests ordered by time',
+    allFilterAll: (n) => `All (${n})`,
+    allFilterBookings: (n) => `Reservations (${n})`,
+    allFilterWindows: (n) => `Opened spots (${n})`,
+    allFilterRequests: (n) => `Requests (${n})`,
+    emptyTimelineAll: 'No upcoming reservations, opened spots, or requests.',
+    emptyTimelineBookings: 'No upcoming confirmed reservations.',
+    emptyTimelineWindows: 'No opened free spots right now.',
+    emptyTimelineRequests: 'No open parking requests right now.',
+    dayToday: 'Today',
+    dayTomorrow: 'Tomorrow',
+    badgeReserved: 'Reserved',
+    badgeOpenSpot: 'Opened spot',
+    badgeOpenRequest: 'Open request',
 
     openRequestsHeading: (n) => `OPEN REQUESTS (${n})`,
     confirmedBookingsHeading: (n) => `CONFIRMED BOOKINGS (${n})`,
@@ -240,7 +304,7 @@ export const DICT = {
     reclaimHint: 'Plans changed? You can reclaim your spot anytime in one tap.',
     ownRequestNote: 'This is your own request. Share the link in the WhatsApp group so a neighbor can offer their spot.',
 
-    modalRequestTitle: 'Request a Parking Spot',
+    modalRequestTitle: 'Book a Parking Spot',
     modalAvailTitle: 'Open My Spot as Free',
     modalReserveTitle: (spot) => `Reserve Spot ${spot}`,
     modalSettingsTitle: 'Your Settings',
@@ -342,4 +406,29 @@ export function isToday(ms) {
   const d = new Date(ms);
   const now = new Date();
   return d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+}
+
+export function getDayKey(ms) {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function formatDayHeading(ms, lang) {
+  const dict = DICT[lang] || DICT.fi;
+  const locale = lang === 'fi' ? 'fi-FI' : 'en-GB';
+  const d = new Date(ms);
+  const now = new Date();
+  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const targetStart = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((targetStart - todayStart) / 86400000);
+
+  const dateStr = new Intl.DateTimeFormat(locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: lang === 'fi' ? 'numeric' : 'short',
+  }).format(d);
+
+  if (diffDays === 0) return `${dict.dayToday} · ${dateStr}`;
+  if (diffDays === 1) return `${dict.dayTomorrow} · ${dateStr}`;
+  return dateStr;
 }

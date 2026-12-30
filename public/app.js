@@ -1163,7 +1163,9 @@ function openModal(html) {
   const card = document.getElementById('modalCard');
   card.innerHTML = html;
   backdrop.classList.remove('hidden');
-  card.querySelector('[data-modal-close]')?.addEventListener('click', closeModal);
+  card.querySelectorAll('[data-modal-close]').forEach((btn) => {
+    btn.addEventListener('click', closeModal);
+  });
 }
 
 function closeModal() {

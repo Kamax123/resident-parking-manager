@@ -1,7 +1,7 @@
 .git
 .gitignore
 .env
-data/
+/data/
 tests/
 README.md
 node_modules/

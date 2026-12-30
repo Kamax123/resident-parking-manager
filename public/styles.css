@@ -1159,6 +1159,24 @@ button, input, select, textarea {
   padding: 10px 12px;
 }
 
+/* Fix iOS Safari <input type="date"> vertical & horizontal centering without affecting desktop date picker layout */
+@supports (-webkit-touch-callout: none) {
+  .field-compact input[type="date"],
+  .field input[type="date"] {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    line-height: 1.2;
+  }
+
+  .field-compact input[type="date"]::-webkit-date-and-time-value,
+  .field input[type="date"]::-webkit-date-and-time-value {
+    margin: 0 auto;
+    text-align: center;
+    line-height: 1.2;
+  }
+}
+
 .field-row-2 {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);

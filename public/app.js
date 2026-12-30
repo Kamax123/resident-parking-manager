@@ -26,12 +26,54 @@ const state = {
   queryStartMs: 0,
   queryEndMs: 0,
   activePreset: 'today',
+  mapZoom: 1,
+  fsMapOpen: false,
+  fsMapZoom: 1.5,
 
   deepLinkRequestId: parseDeepLinkRequestId(),
   deepLinkData: null,
 
   eventSource: null,
 };
+
+const TIME_SLOTS = (() => {
+  const slots = [];
+  for (let h = 0; h < 24; h++) {
+    slots.push(`${String(h).padStart(2, '0')}:00`);
+    slots.push(`${String(h).padStart(2, '0')}:30`);
+  }
+  slots.push('23:59');
+  return slots;
+})();
+
+function formatSlotLabel(slot) {
+  return slot === '23:59' ? '24:00' : slot;
+}
+
+function snapToSlot(d) {
+  const hh = d.getHours();
+  const mm = d.getMinutes();
+  if (hh === 23 && mm >= 45) return '23:59';
+  const rounded = mm < 30 ? '00' : '30';
+  return `${pad2(hh)}:${rounded}`;
+}
+
+function populateTimeSelect(selectEl, selectedSlot) {
+  selectEl.innerHTML = '';
+  for (const slot of TIME_SLOTS) {
+    const opt = document.createElement('option');
+    opt.value = slot;
+    opt.textContent = formatSlotLabel(slot);
+    if (slot === selectedSlot) opt.selected = true;
+    selectEl.appendChild(opt);
+  }
+}
+
+function nextSlotAfter(slot, hoursAhead = 2) {
+  const idx = TIME_SLOTS.indexOf(slot);
+  if (idx < 0) return '18:00';
+  return TIME_SLOTS[Math.min(TIME_SLOTS.length - 1, idx + hoursAhead * 2)];
+}
 
 function parseDeepLinkRequestId() {
   const match = window.location.pathname.match(/^\/r\/(\d+)\/?$/);
@@ -120,7 +162,7 @@ function toDateInputValue(d) {
 }
 
 function toTimeInputValue(d) {
-  return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  return snapToSlot(d);
 }
 
 function parseLocalDateTime(dateStr, timeStr) {
@@ -155,8 +197,8 @@ function initQueryWindowPreset(preset) {
   state.queryEndMs = end.getTime();
 
   document.getElementById('filterDate').value = toDateInputValue(start);
-  document.getElementById('filterStart').value = toTimeInputValue(start);
-  document.getElementById('filterEnd').value = toTimeInputValue(end);
+  populateTimeSelect(document.getElementById('filterStart'), toTimeInputValue(start));
+  populateTimeSelect(document.getElementById('filterEnd'), toTimeInputValue(end));
   syncPresetChipStyles();
 }
 
@@ -260,6 +302,9 @@ function renderStaticLabels() {
   document.getElementById('legFree').textContent = dict.legFree;
   document.getElementById('legTaken').textContent = dict.legTaken;
   document.getElementById('legClosed').textContent = dict.legClosed;
+  document.getElementById('mapFocusIslandBtn').textContent = dict.mapFocusIsland;
+  document.getElementById('mapExpandBtn').textContent = dict.mapExpand;
+  document.getElementById('fsCloseBtn').textContent = dict.mapCloseFs;
   document.getElementById('openRequestModalBtn').textContent = dict.btnRequestSpot;
   document.getElementById('openAvailModalBtn').textContent = dict.btnOpenMySpot;
 
@@ -388,23 +433,98 @@ function renderMapAndStats() {
   document.getElementById('statFree').textContent = dict.statFree(freeCount);
   document.getElementById('statTaken').textContent = dict.statTaken(takenCount);
   document.getElementById('statClosed').textContent = dict.statClosed(closedCount);
+  document.getElementById('mapZoomResetBtn').textContent = `${Math.round(state.mapZoom * 100)}%`;
 
-  renderYardMap(document.getElementById('mapContainer'), {
+  const mainViewport = document.getElementById('mapContainer');
+  const prevScrollX = mainViewport.scrollLeft;
+  const prevScrollY = mainViewport.scrollTop;
+
+  renderYardMap(mainViewport, {
     layout: state.layout,
     spotStates: state.spotStates,
     selectedSpotId: state.selectedSpotId,
     currentApt: state.apt,
+    zoom: state.mapZoom,
     onSelectSpot: (spotId) => {
       state.selectedSpotId = spotId;
       renderMapAndStats();
       renderSpotDetail();
     },
   });
+
+  if (state.mapZoom > 1) {
+    mainViewport.scrollLeft = prevScrollX;
+    mainViewport.scrollTop = prevScrollY;
+  }
+
+  if (state.fsMapOpen) {
+    renderFullscreenMap();
+  }
+}
+
+function centerViewportOnIsland(viewport) {
+  requestAnimationFrame(() => {
+    const maxX = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
+    const maxY = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+    // Island bays 22–29 sit near x≈52%, y≈54% of the tightened viewBox
+    viewport.scrollTo({
+      left: Math.round(maxX * 0.54),
+      top: Math.round(maxY * 0.54),
+      behavior: 'smooth',
+    });
+  });
+}
+
+function renderFullscreenMap() {
+  document.getElementById('fsZoomResetBtn').textContent = `${Math.round(state.fsMapZoom * 100)}%`;
+  const fsViewport = document.getElementById('fsMapContainer');
+  const prevX = fsViewport.scrollLeft;
+  const prevY = fsViewport.scrollTop;
+
+  renderYardMap(fsViewport, {
+    layout: state.layout,
+    spotStates: state.spotStates,
+    selectedSpotId: state.selectedSpotId,
+    currentApt: state.apt,
+    zoom: state.fsMapZoom,
+    onSelectSpot: (spotId) => {
+      state.selectedSpotId = spotId;
+      renderMapAndStats();
+      renderSpotDetail();
+    },
+  });
+
+  if (state.fsMapZoom > 1) {
+    fsViewport.scrollLeft = prevX;
+    fsViewport.scrollTop = prevY;
+  }
+  renderSpotDetailInto(document.getElementById('fsSpotDetail'), true);
+}
+
+function openFullscreenMap() {
+  state.fsMapOpen = true;
+  state.fsMapZoom = window.innerWidth < 700 ? 1.65 : 1.35;
+  document.getElementById('fullscreenMapOverlay').classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  renderFullscreenMap();
+  centerViewportOnIsland(document.getElementById('fsMapContainer'));
+}
+
+function closeFullscreenMap() {
+  state.fsMapOpen = false;
+  document.getElementById('fullscreenMapOverlay').classList.add('hidden');
+  document.body.style.overflow = '';
 }
 
 function renderSpotDetail() {
+  renderSpotDetailInto(document.getElementById('spotDetailCard'), false);
+  if (state.fsMapOpen) {
+    renderSpotDetailInto(document.getElementById('fsSpotDetail'), true);
+  }
+}
+
+function renderSpotDetailInto(card, fromFullscreen) {
   const dict = t();
-  const card = document.getElementById('spotDetailCard');
   const spot = state.layout.spots.find((s) => s.id === state.selectedSpotId);
   if (!spot) {
     card.innerHTML = `<p class="spot-detail-sub">${dict.spotSelectPrompt}</p>`;
@@ -431,11 +551,11 @@ function renderSpotDetail() {
     if (av.ownerApt === state.apt) {
       actionsHtml = `
         <span class="spot-detail-sub">${dict.ownOpenWindowHint}</span>
-        <button type="button" class="btn btn-danger-outline btn-sm" id="spotCloseWinBtn">${dict.closeWindowBtn}</button>
+        <button type="button" class="btn btn-danger-outline btn-sm" data-spot-act="closeWin">${dict.closeWindowBtn}</button>
       `;
     } else {
       actionsHtml = `
-        <button type="button" class="btn btn-primary btn-full" id="spotReserveBtn">${dict.reserveSpotBtn(spot.label)}</button>
+        <button type="button" class="btn btn-primary btn-full" data-spot-act="reserve">${dict.reserveSpotBtn(spot.label)}</button>
       `;
     }
   } else if (info.state === 'taken' && info.booking) {
@@ -448,14 +568,14 @@ function renderSpotDetail() {
       subHtml += `<div class="item-note">${escapeHtml(b.note)}</div>`;
     }
     if (b.lenderApt === state.apt) {
-      actionsHtml = `<button type="button" class="btn btn-danger-outline btn-sm" id="spotReclaimBtn">${dict.reclaimBtn}</button>`;
+      actionsHtml = `<button type="button" class="btn btn-danger-outline btn-sm" data-spot-act="reclaim">${dict.reclaimBtn}</button>`;
     } else if (b.borrowerApt === state.apt) {
-      actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" id="spotReleaseBtn">${dict.releaseBtn}</button>`;
+      actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" data-spot-act="release">${dict.releaseBtn}</button>`;
     }
   } else {
     actionsHtml = `
-      <button type="button" class="btn btn-secondary btn-sm" id="spotOpenAvailBtn">${dict.openThisSpotBtn(spot.label)}</button>
-      <button type="button" class="btn btn-primary btn-sm" id="spotRequestWaBtn">${dict.requestViaWaBtn}</button>
+      <button type="button" class="btn btn-secondary btn-sm" data-spot-act="openAvail">${dict.openThisSpotBtn(spot.label)}</button>
+      <button type="button" class="btn btn-primary btn-sm" data-spot-act="requestWa">${dict.requestViaWaBtn}</button>
     `;
   }
 
@@ -471,12 +591,24 @@ function renderSpotDetail() {
     <div class="spot-detail-actions">${actionsHtml}</div>
   `;
 
-  document.getElementById('spotReserveBtn')?.addEventListener('click', () => openReserveModal(spot.id));
-  document.getElementById('spotOpenAvailBtn')?.addEventListener('click', () => openAvailabilityModal(spot.id));
-  document.getElementById('spotRequestWaBtn')?.addEventListener('click', () => openRequestModal());
-  document.getElementById('spotCloseWinBtn')?.addEventListener('click', () => handleCloseAvailability(info.availability.id));
-  document.getElementById('spotReclaimBtn')?.addEventListener('click', () => handleReclaimBooking(info.booking));
-  document.getElementById('spotReleaseBtn')?.addEventListener('click', () => handleReleaseBooking(info.booking));
+  card.querySelector('[data-spot-act="reserve"]')?.addEventListener('click', () => {
+    if (fromFullscreen) closeFullscreenMap();
+    openReserveModal(spot.id);
+  });
+  card.querySelector('[data-spot-act="openAvail"]')?.addEventListener('click', () => {
+    if (fromFullscreen) closeFullscreenMap();
+    openAvailabilityModal(spot.id);
+  });
+  card.querySelector('[data-spot-act="requestWa"]')?.addEventListener('click', () => {
+    if (fromFullscreen) closeFullscreenMap();
+    openRequestModal();
+  });
+  card.querySelector('[data-spot-act="closeWin"]')?.addEventListener('click', () => handleCloseAvailability(info.availability.id));
+  card.querySelector('[data-spot-act="reclaim"]')?.addEventListener('click', () => {
+    if (fromFullscreen) closeFullscreenMap();
+    handleReclaimBooking(info.booking);
+  });
+  card.querySelector('[data-spot-act="release"]')?.addEventListener('click', () => handleReleaseBooking(info.booking));
 }
 
 function renderDeepLinkSpotlight() {
@@ -762,11 +894,11 @@ function openRequestModal() {
       <div class="field-row-2">
         <div class="field">
           <label for="reqStart">${dict.fieldStart}</label>
-          <input type="time" id="reqStart" value="${toTimeInputValue(s)}" required />
+          <select id="reqStart" required></select>
         </div>
         <div class="field">
           <label for="reqEnd">${dict.fieldEnd}</label>
-          <input type="time" id="reqEnd" value="${toTimeInputValue(e)}" required />
+          <select id="reqEnd" required></select>
         </div>
       </div>
       <div class="field">
@@ -783,15 +915,14 @@ function openRequestModal() {
     </form>
   `);
 
+  const reqStartEl = document.getElementById('reqStart');
+  const reqEndEl = document.getElementById('reqEnd');
+  populateTimeSelect(reqStartEl, toTimeInputValue(s));
+  populateTimeSelect(reqEndEl, toTimeInputValue(e));
+
   const updatePreview = () => {
-    const startMs = parseLocalDateTime(
-      document.getElementById('reqDate').value,
-      document.getElementById('reqStart').value
-    );
-    const endMs = parseLocalDateTime(
-      document.getElementById('reqDate').value,
-      document.getElementById('reqEnd').value
-    );
+    const startMs = parseLocalDateTime(document.getElementById('reqDate').value, reqStartEl.value);
+    const endMs = parseLocalDateTime(document.getElementById('reqDate').value, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
     const previewEl = document.getElementById('reqWaPreview');
     if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
@@ -805,22 +936,22 @@ function openRequestModal() {
     }
   };
 
-  ['reqDate', 'reqStart', 'reqEnd', 'reqNote'].forEach((id) => {
-    document.getElementById(id).addEventListener('input', updatePreview);
+  reqStartEl.addEventListener('change', () => {
+    if (TIME_SLOTS.indexOf(reqStartEl.value) >= TIME_SLOTS.indexOf(reqEndEl.value)) {
+      reqEndEl.value = nextSlotAfter(reqStartEl.value, 2);
+    }
+    updatePreview();
   });
+  reqEndEl.addEventListener('change', updatePreview);
+  document.getElementById('reqDate').addEventListener('change', updatePreview);
+  document.getElementById('reqNote').addEventListener('input', updatePreview);
   updatePreview();
 
   const submitRequest = async (shareToWa) => {
     const errEl = document.getElementById('reqFormErr');
     errEl.classList.add('hidden');
-    const startMs = parseLocalDateTime(
-      document.getElementById('reqDate').value,
-      document.getElementById('reqStart').value
-    );
-    const endMs = parseLocalDateTime(
-      document.getElementById('reqDate').value,
-      document.getElementById('reqEnd').value
-    );
+    const startMs = parseLocalDateTime(document.getElementById('reqDate').value, reqStartEl.value);
+    const endMs = parseLocalDateTime(document.getElementById('reqDate').value, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -872,24 +1003,24 @@ function openAvailabilityModal(preselectedSpotId = null) {
         <label for="availSpot">${dict.fieldSpot}</label>
         <select id="availSpot" required></select>
       </div>
-      <div class="field-row-2">
+      <div class="field-row-2 field-row-date-time">
         <div class="field">
           <label for="availStartDate">${dict.fieldDate}</label>
           <input type="date" id="availStartDate" value="${toDateInputValue(s)}" required />
         </div>
         <div class="field">
           <label for="availStartTime">${dict.fieldStart}</label>
-          <input type="time" id="availStartTime" value="${toTimeInputValue(s)}" required />
+          <select id="availStartTime" required></select>
         </div>
       </div>
-      <div class="field-row-2">
+      <div class="field-row-2 field-row-date-time">
         <div class="field">
           <label for="availEndDate">${dict.fieldEndDate}</label>
           <input type="date" id="availEndDate" value="${toDateInputValue(e)}" required />
         </div>
         <div class="field">
           <label for="availEndTime">${dict.fieldEnd}</label>
-          <input type="time" id="availEndTime" value="${toTimeInputValue(e)}" required />
+          <select id="availEndTime" required></select>
         </div>
       </div>
       <div class="field">
@@ -903,20 +1034,31 @@ function openAvailabilityModal(preselectedSpotId = null) {
   `);
 
   populateSpotSelect(document.getElementById('availSpot'), state.layout.spots, defaultSpot);
+  const startDateEl = document.getElementById('availStartDate');
+  const endDateEl = document.getElementById('availEndDate');
+  const startTimeEl = document.getElementById('availStartTime');
+  const endTimeEl = document.getElementById('availEndTime');
+  populateTimeSelect(startTimeEl, toTimeInputValue(s));
+  populateTimeSelect(endTimeEl, toTimeInputValue(e));
+
+  startDateEl.addEventListener('change', () => {
+    if (endDateEl.value < startDateEl.value) {
+      endDateEl.value = startDateEl.value;
+    }
+  });
+  startTimeEl.addEventListener('change', () => {
+    if (startDateEl.value === endDateEl.value && TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
+      endTimeEl.value = nextSlotAfter(startTimeEl.value, 2);
+    }
+  });
 
   document.getElementById('availForm').addEventListener('submit', async (evt) => {
     evt.preventDefault();
     const errEl = document.getElementById('availFormErr');
     errEl.classList.add('hidden');
     const spotId = document.getElementById('availSpot').value;
-    const startMs = parseLocalDateTime(
-      document.getElementById('availStartDate').value,
-      document.getElementById('availStartTime').value
-    );
-    const endMs = parseLocalDateTime(
-      document.getElementById('availEndDate').value,
-      document.getElementById('availEndTime').value
-    );
+    const startMs = parseLocalDateTime(startDateEl.value, startTimeEl.value);
+    const endMs = parseLocalDateTime(endDateEl.value, endTimeEl.value);
     const note = document.getElementById('availNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -1183,8 +1325,38 @@ function wireEvents() {
   });
 
   document.addEventListener('keydown', (evt) => {
-    if (evt.key === 'Escape') closeModal();
+    if (evt.key === 'Escape') {
+      if (state.fsMapOpen) closeFullscreenMap();
+      else closeModal();
+    }
   });
+
+  // Map zoom, center-island focus, and fullscreen controls
+  const setMainZoom = (nextZoom, centerIsland = false) => {
+    state.mapZoom = Math.max(1, Math.min(2.5, Math.round(nextZoom * 100) / 100));
+    renderMapAndStats();
+    if (centerIsland) {
+      centerViewportOnIsland(document.getElementById('mapContainer'));
+    }
+  };
+  document.getElementById('mapZoomInBtn').addEventListener('click', () => setMainZoom(state.mapZoom + 0.35));
+  document.getElementById('mapZoomOutBtn').addEventListener('click', () => setMainZoom(state.mapZoom - 0.35));
+  document.getElementById('mapZoomResetBtn').addEventListener('click', () => setMainZoom(1));
+  document.getElementById('mapFocusIslandBtn').addEventListener('click', () => setMainZoom(1.85, true));
+  document.getElementById('mapExpandBtn').addEventListener('click', openFullscreenMap);
+
+  const setFsZoom = (nextZoom, centerIsland = false) => {
+    state.fsMapZoom = Math.max(1, Math.min(2.8, Math.round(nextZoom * 100) / 100));
+    renderFullscreenMap();
+    if (centerIsland) {
+      centerViewportOnIsland(document.getElementById('fsMapContainer'));
+    }
+  };
+  document.getElementById('fsZoomInBtn').addEventListener('click', () => setFsZoom(state.fsMapZoom + 0.35));
+  document.getElementById('fsZoomOutBtn').addEventListener('click', () => setFsZoom(state.fsMapZoom - 0.35));
+  document.getElementById('fsZoomResetBtn').addEventListener('click', () => setFsZoom(1));
+  document.getElementById('fsFocusIslandBtn').addEventListener('click', () => setFsZoom(2.1, true));
+  document.getElementById('fsCloseBtn').addEventListener('click', closeFullscreenMap);
 
   // Quick date presets
   document.querySelectorAll('#quickChips .chip').forEach((btn) => {
@@ -1194,16 +1366,17 @@ function wireEvents() {
     });
   });
 
-  // Manual date/time filter inputs
-  const onFilterChange = () => {
-    const startMs = parseLocalDateTime(
-      document.getElementById('filterDate').value,
-      document.getElementById('filterStart').value
-    );
-    const endMs = parseLocalDateTime(
-      document.getElementById('filterDate').value,
-      document.getElementById('filterEnd').value
-    );
+  // Manual date/time filter inputs with automatic end-time bump when start >= end
+  const filterDateEl = document.getElementById('filterDate');
+  const filterStartEl = document.getElementById('filterStart');
+  const filterEndEl = document.getElementById('filterEnd');
+
+  const onFilterChange = (sourceId) => {
+    if (sourceId === 'filterStart' && TIME_SLOTS.indexOf(filterStartEl.value) >= TIME_SLOTS.indexOf(filterEndEl.value)) {
+      filterEndEl.value = nextSlotAfter(filterStartEl.value, 2);
+    }
+    const startMs = parseLocalDateTime(filterDateEl.value, filterStartEl.value);
+    const endMs = parseLocalDateTime(filterDateEl.value, filterEndEl.value);
     if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
       state.queryStartMs = startMs;
       state.queryEndMs = endMs;
@@ -1212,9 +1385,9 @@ function wireEvents() {
       refreshAll();
     }
   };
-  ['filterDate', 'filterStart', 'filterEnd'].forEach((id) => {
-    document.getElementById(id).addEventListener('change', onFilterChange);
-  });
+  filterDateEl.addEventListener('change', () => onFilterChange('filterDate'));
+  filterStartEl.addEventListener('change', () => onFilterChange('filterStart'));
+  filterEndEl.addEventListener('change', () => onFilterChange('filterEnd'));
 
   // Gate Step 1: PIN form
   document.getElementById('pinForm').addEventListener('submit', async (evt) => {

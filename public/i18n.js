@@ -30,6 +30,9 @@ export const DICT = {
     legFree: 'Vapaa',
     legTaken: 'Varattu',
     legClosed: 'Suljettu',
+    mapFocusIsland: 'Keskipiha 22–29',
+    mapExpand: '⤢ Suurenna',
+    mapCloseFs: 'Sulje ✕',
 
     spotLabel: (label) => `Paikka ${label}`,
     spotZoneFront: 'Pihapaikka talon edessä',
@@ -162,6 +165,9 @@ export const DICT = {
     legFree: 'Free',
     legTaken: 'Taken',
     legClosed: 'Closed',
+    mapFocusIsland: 'Center 22–29',
+    mapExpand: '⤢ Expand',
+    mapCloseFs: 'Close ✕',
 
     spotLabel: (label) => `Spot ${label}`,
     spotZoneFront: 'House-front parking spot',

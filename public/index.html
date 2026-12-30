@@ -98,17 +98,17 @@
             <button type="button" class="chip" data-preset="weekend" id="chipWeekend">Viikonloppu</button>
           </div>
           <div class="filter-inputs">
-            <div class="field-compact">
+            <div class="field-compact filter-date-field">
               <label for="filterDate" id="filterDateLabel">Päivä</label>
               <input type="date" id="filterDate" />
             </div>
             <div class="field-compact">
               <label for="filterStart" id="filterStartLabel">Alkaa</label>
-              <input type="time" id="filterStart" step="1800" />
+              <select id="filterStart"></select>
             </div>
             <div class="field-compact">
               <label for="filterEnd" id="filterEndLabel">Päättyy</label>
-              <input type="time" id="filterEnd" step="1800" />
+              <select id="filterEnd"></select>
             </div>
           </div>
         </div>
@@ -122,6 +122,17 @@
 
         <!-- Interactive Courtyard SVG Map -->
         <div class="card map-card">
+          <div class="map-toolbar">
+            <div class="map-zoom-group" role="group" aria-label="Map zoom">
+              <button type="button" class="map-tool-btn" id="mapZoomOutBtn" aria-label="Zoom out">−</button>
+              <button type="button" class="map-tool-btn map-zoom-readout" id="mapZoomResetBtn">100%</button>
+              <button type="button" class="map-tool-btn" id="mapZoomInBtn" aria-label="Zoom in">+</button>
+            </div>
+            <div class="map-toolbar-right">
+              <button type="button" class="map-tool-btn" id="mapFocusIslandBtn">Keskipiha 22–29</button>
+              <button type="button" class="map-tool-btn map-tool-primary" id="mapExpandBtn">⤢ Suurenna</button>
+            </div>
+          </div>
           <div class="map-viewport" id="mapContainer" role="region" aria-label="Courtyard parking map"></div>
           <div class="map-legend">
             <span class="legend-item"><span class="legend-swatch swatch-free"></span><span id="legFree">Vapaa</span></span>
@@ -161,6 +172,21 @@
       </section>
     </div>
   </main>
+
+  <!-- Fullscreen Interactive Map Overlay -->
+  <div class="fs-map-overlay hidden" id="fullscreenMapOverlay" role="dialog" aria-modal="true" aria-label="Expanded parking map">
+    <div class="fs-map-header">
+      <div class="map-zoom-group" role="group" aria-label="Fullscreen map zoom">
+        <button type="button" class="map-tool-btn" id="fsZoomOutBtn" aria-label="Zoom out">−</button>
+        <button type="button" class="map-tool-btn map-zoom-readout" id="fsZoomResetBtn">150%</button>
+        <button type="button" class="map-tool-btn" id="fsZoomInBtn" aria-label="Zoom in">+</button>
+        <button type="button" class="map-tool-btn" id="fsFocusIslandBtn">22–29</button>
+      </div>
+      <button type="button" class="btn btn-secondary btn-sm" id="fsCloseBtn">Sulje ✕</button>
+    </div>
+    <div class="fs-map-viewport" id="fsMapContainer"></div>
+    <div class="fs-map-footer" id="fsSpotDetail"></div>
+  </div>
 
   <!-- Modal Backdrop & Dialogs -->
   <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true">

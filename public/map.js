@@ -14,14 +14,19 @@ function el(tag, attrs = {}, text = null) {
   return node;
 }
 
-export function renderYardMap(container, { layout, spotStates, selectedSpotId, currentApt, onSelectSpot }) {
+export function renderYardMap(container, { layout, spotStates, selectedSpotId, currentApt, zoom = 1, onSelectSpot }) {
   container.innerHTML = '';
 
   const svg = el('svg', {
-    viewBox: layout.viewBox || '0 0 860 1020',
+    viewBox: layout.viewBox || '68 38 756 962',
     class: 'yard-svg',
     role: 'img',
   });
+
+  if (zoom > 1) {
+    svg.style.width = `${Math.round(zoom * 100)}%`;
+    svg.style.maxHeight = 'none';
+  }
 
   // 1. Soft outer property parcel matching the curved site plan
   svg.appendChild(
@@ -257,17 +262,17 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     const st = spotStates?.[spot.id]?.state || 'closed';
     const isSelected = spot.id === selectedSpotId;
 
-    let fill = '#eef2f6';
-    let stroke = '#94a3b8';
-    let ink = '#475569';
+    let fill = '#f1f5f9';
+    let stroke = '#64748b';
+    let ink = '#1e293b';
 
     if (st === 'free') {
       fill = isSelected ? '#99f6e4' : '#d1fae5';
-      stroke = isSelected ? '#0f766e' : '#10b981';
-      ink = '#065f46';
+      stroke = isSelected ? '#0f766e' : '#059669';
+      ink = '#064e3b';
     } else if (st === 'taken') {
       fill = '#fee2e2';
-      stroke = isSelected ? '#991b1b' : '#f87171';
+      stroke = isSelected ? '#991b1b' : '#ef4444';
       ink = '#991b1b';
     } else if (isSelected) {
       fill = '#e2e8f0';
@@ -275,8 +280,8 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
       ink = '#0f172a';
     }
 
-    const bayW = spot.label.length >= 4 ? 50 : 44;
-    const bayH = 26;
+    const bayW = spot.label.length >= 4 ? 58 : 50;
+    const bayH = 31;
 
     const g = el('g', {
       class: 'bay-group',
@@ -290,14 +295,14 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     if (isSelected) {
       g.appendChild(
         el('rect', {
-          x: -(bayW / 2) - 4,
-          y: -(bayH / 2) - 4,
-          width: bayW + 8,
-          height: bayH + 8,
-          rx: '9',
-          fill: 'none',
+          x: -(bayW / 2) - 4.5,
+          y: -(bayH / 2) - 4.5,
+          width: bayW + 9,
+          height: bayH + 9,
+          rx: '10',
+          fill: 'rgba(13, 148, 136, 0.14)',
           stroke: '#0d9488',
-          'stroke-width': '3',
+          'stroke-width': '3.5',
         })
       );
     }
@@ -309,10 +314,10 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
         y: -(bayH / 2),
         width: bayW,
         height: bayH,
-        rx: '6',
+        rx: '7',
         fill,
         stroke,
-        'stroke-width': isSelected ? '2.2' : '1.6',
+        'stroke-width': isSelected ? '2.4' : '1.8',
       })
     );
 
@@ -322,8 +327,7 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
     });
 
     if (st === 'taken') {
-      // Compact car icon to the left of label
-      const carG = el('g', { transform: `translate(${-bayW * 0.25}, 0) scale(0.36)` });
+      const carG = el('g', { transform: `translate(${-bayW * 0.27}, 0) scale(0.42)` });
       carG.appendChild(el('path', { d: 'M-11 2 L-8 -5 Q-7 -7 -4 -7 L4 -7 Q7 -7 8 -5 L11 2 Z', fill: '#b91c1c' }));
       carG.appendChild(el('rect', { x: '-12', y: '1', width: '24', height: '7', rx: '2.5', fill: '#b91c1c' }));
       labelGroup.appendChild(carG);
@@ -332,11 +336,11 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
         el(
           'text',
           {
-            x: '6',
-            y: '0.5',
+            x: '7',
+            y: '0.8',
             'text-anchor': 'middle',
             'dominant-baseline': 'middle',
-            'font-size': spot.label.length >= 4 ? '10' : '11.5',
+            'font-size': spot.label.length >= 4 ? '11.5' : '13.5',
             'font-weight': '800',
             fill: ink,
           },
@@ -349,10 +353,10 @@ export function renderYardMap(container, { layout, spotStates, selectedSpotId, c
           'text',
           {
             x: '0',
-            y: '0.5',
+            y: '0.8',
             'text-anchor': 'middle',
             'dominant-baseline': 'middle',
-            'font-size': spot.label.length >= 4 ? '10.5' : '12',
+            'font-size': spot.label.length >= 4 ? '12.5' : '14.5',
             'font-weight': '800',
             fill: ink,
           },

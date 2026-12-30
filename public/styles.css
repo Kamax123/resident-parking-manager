@@ -277,9 +277,9 @@ button, input, select, textarea {
 
 /* Main Workspace */
 .app-shell {
-  max-width: 1180px;
+  max-width: 1360px;
   margin: 0 auto;
-  padding: 16px 16px 48px 16px;
+  padding: 16px 14px calc(76px + env(safe-area-inset-bottom)) 14px;
 }
 
 .workspace-grid {
@@ -289,13 +289,13 @@ button, input, select, textarea {
   align-items: start;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 980px) {
   .app-shell {
-    padding: 24px 24px 56px 24px;
+    padding: 24px 24px 64px 24px;
   }
   .workspace-grid {
-    grid-template-columns: minmax(0, 1.15fr) minmax(340px, 0.85fr);
-    gap: 26px;
+    grid-template-columns: minmax(0, 1.32fr) minmax(350px, 0.68fr);
+    gap: 28px;
   }
   .map-column {
     position: sticky;
@@ -349,6 +349,7 @@ button, input, select, textarea {
 .filter-card {
   padding: 12px 14px;
   margin-bottom: 10px;
+  overflow: hidden;
 }
 
 .quick-chips {
@@ -363,8 +364,8 @@ button, input, select, textarea {
   background: var(--surface-subtle);
   color: var(--text-secondary);
   border-radius: 999px;
-  padding: 5px 12px;
-  font-size: 12.5px;
+  padding: 6px 13px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -383,17 +384,22 @@ button, input, select, textarea {
 
 .filter-inputs {
   display: grid;
-  grid-template-columns: 1.35fr 1fr 1fr;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
-@media (max-width: 420px) {
+@media (max-width: 680px) {
   .filter-inputs {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px 8px;
   }
-  .filter-inputs .field-compact:first-child {
+  .filter-date-field {
     grid-column: 1 / -1;
   }
+}
+
+.field-compact {
+  min-width: 0;
 }
 
 .field-compact label {
@@ -406,17 +412,34 @@ button, input, select, textarea {
   margin-bottom: 4px;
 }
 
-.field-compact input {
+.field-compact input,
+.field-compact select {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 40px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 7px 9px;
-  font-size: 13.5px;
+  padding: 0 10px;
+  font-size: 14px;
   font-weight: 600;
-  background: #ffffff;
+  background-color: #ffffff;
+  color: var(--text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field-compact select,
+.field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 30px;
 }
 
 .field-compact input:focus,
+.field-compact select:focus,
 .field input:focus,
 .field select:focus,
 .field textarea:focus {
@@ -460,19 +483,84 @@ button, input, select, textarea {
   margin-bottom: 12px;
 }
 
+.map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+}
+
+.map-zoom-group,
+.map-toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.map-tool-btn {
+  border: 1px solid var(--border-strong);
+  background: #ffffff;
+  color: #1e293b;
+  border-radius: 8px;
+  padding: 5px 9px;
+  min-height: 32px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.map-tool-btn:hover {
+  background: #f1f5f9;
+  border-color: #94a3b8;
+}
+
+.map-zoom-readout {
+  min-width: 50px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-tool-primary {
+  background: var(--primary-soft);
+  border-color: var(--primary-border);
+  color: var(--primary-hover);
+}
+
+.map-tool-primary:hover {
+  background: #ccfbf1;
+  border-color: var(--primary);
+}
+
 .map-viewport {
   width: 100%;
   background: #fcfdfe;
-  padding: 6px;
+  padding: 4px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  max-height: 74vh;
+}
+
+@media (min-width: 980px) {
+  .map-viewport {
+    max-height: 700px;
+  }
+  .map-viewport .yard-svg {
+    max-height: 688px;
+  }
 }
 
 .yard-svg {
   width: 100%;
   height: auto;
-  max-height: 540px;
   display: block;
   user-select: none;
   touch-action: manipulation;
+  margin: 0 auto;
 }
 
 .bay-group {
@@ -658,7 +746,8 @@ button, input, select, textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-bottom: 10px;
 }
 
@@ -705,6 +794,7 @@ button, input, select, textarea {
 .badge {
   display: inline-flex;
   align-items: center;
+  white-space: nowrap;
   font-size: 11.5px;
   font-weight: 700;
   padding: 3px 9px;
@@ -804,6 +894,10 @@ button, input, select, textarea {
   gap: 14px;
 }
 
+.field {
+  min-width: 0;
+}
+
 .field label {
   display: block;
   font-size: 13px;
@@ -815,18 +909,80 @@ button, input, select, textarea {
 .field input,
 .field select,
 .field textarea {
+  display: block;
   width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 42px;
   border: 1px solid var(--border-strong);
   border-radius: 10px;
+  padding: 0 12px;
+  font-size: 15px;
+  background-color: #ffffff;
+  color: var(--text);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.field textarea {
+  height: auto;
   padding: 10px 12px;
-  font-size: 14.5px;
-  background: #ffffff;
 }
 
 .field-row-2 {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 10px;
+}
+
+.field-row-2 > * {
+  min-width: 0;
+}
+
+@media (max-width: 400px) {
+  .field-row-2.field-row-date-time {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Fullscreen Interactive Map Overlay */
+.fs-map-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+}
+
+.fs-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: var(--surface-subtle);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.fs-map-viewport {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  background: #fcfdfe;
+  padding: 6px;
+}
+
+.fs-map-footer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  padding: 12px 14px calc(12px + env(safe-area-inset-bottom)) 14px;
+  box-shadow: 0 -4px 16px rgba(15, 23, 42, 0.08);
 }
 
 .field-hint {

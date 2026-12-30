@@ -22,10 +22,15 @@ const state = {
   confirmedBookings: [],
   availabilityWindows: [],
 
-  activeTab: 'home', // 'home' | 'mine' | 'all'
-  allFilter: 'all',  // 'all' | 'bookings' | 'windows' | 'requests'
+  gateStep: 'pin', // 'pin' | 'apt'
+  pinVisible: false,
 
-  selectedSpotId: '26',
+  activeTab: 'book',      // 'book' | 'requests' | 'bookings' | 'space'
+  mobileBookView: 'list', // 'list' | 'map'
+  allSpotsExpanded: false,
+  scheduleFilter: 'all',  // 'all' | 'bookings' | 'windows'
+
+  selectedSpotId: null,
   queryStartMs: 0,
   queryEndMs: 0,
   activePreset: 'today',
@@ -37,6 +42,11 @@ const state = {
   deepLinkData: null,
 
   eventSource: null,
+  isOffline: false,
+
+  lastModalTrigger: null,
+  lastSheetTrigger: null,
+  lastFsTrigger: null,
 };
 
 const TIME_SLOTS = (() => {
@@ -48,6 +58,20 @@ const TIME_SLOTS = (() => {
   slots.push('23:59');
   return slots;
 })();
+
+const ICONS = {
+  check: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>',
+  car: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14v-5l-2-5H7l-2 5v5z"></path><circle cx="7.5" cy="17.5" r="1.5"></circle><circle cx="16.5" cy="17.5" r="1.5"></circle></svg>',
+  lock: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>',
+  clock: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15.5 14"></polyline></svg>',
+  arrowOut: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="7" y1="17" x2="17" y2="7"></line><polyline points="7 7 17 7 17 17"></polyline></svg>',
+  star: '<svg class="inline-icon" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2.9 5.9 6.5.9-4.7 4.6 1.1 6.5L12 17.3l-5.8 3.1 1.1-6.5-4.7-4.6 6.5-.9L12 2.5z"></path></svg>',
+  alert: '<svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>',
+};
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
 
 function formatSlotLabel(slot) {
   return slot === '23:59' ? '24:00' : slot;
@@ -87,13 +111,43 @@ function t() {
   return DICT[state.lang] || DICT.fi;
 }
 
+function escapeHtml(str) {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 function showToast(msg, isError = false) {
+  const dict = t();
   const region = document.getElementById('toastRegion');
   const node = document.createElement('div');
   node.className = `toast${isError ? ' toast-error' : ''}`;
-  node.textContent = msg;
+  node.setAttribute('role', isError ? 'alert' : 'status');
+
+  const content = document.createElement('div');
+  content.className = 'toast-content';
+  content.innerHTML = `${isError ? ICONS.alert : ICONS.check}<span>${escapeHtml(msg)}</span>`;
+
+  const closeBtn = document.createElement('button');
+  closeBtn.type = 'button';
+  closeBtn.className = 'toast-dismiss';
+  closeBtn.setAttribute('aria-label', dict.closeAria);
+  closeBtn.textContent = '×';
+
+  let dismissed = false;
+  const dismiss = () => {
+    if (dismissed) return;
+    dismissed = true;
+    node.remove();
+  };
+  closeBtn.addEventListener('click', dismiss);
+
+  node.appendChild(content);
+  node.appendChild(closeBtn);
   region.appendChild(node);
-  setTimeout(() => node.remove(), 3400);
+  setTimeout(dismiss, 5500);
 }
 
 function mapErrorMessage(err) {
@@ -104,6 +158,7 @@ function mapErrorMessage(err) {
     case 'RATE_LIMITED': return dict.errRateLimited;
     case 'REQUEST_ALREADY_FILLED': return dict.errAlreadyFilled;
     case 'SPOT_ALREADY_BOOKED': return dict.errSpotBooked;
+    case 'WINDOW_OVERLAP': return dict.errWindowOverlap;
     case 'SELF_BOOKING': return dict.errSelfBooking;
     case 'SELF_OFFER': return dict.errSelfOffer;
     case 'NOT_SPOT_OWNER': return dict.errNotSpotOwner;
@@ -182,10 +237,6 @@ function getSelectableDefaultSpots(aptId, spots = state.layout?.spots || []) {
   return spots.filter((s) => s.defaultApt === aptId || (s.zone === 'island' && !s.defaultApt));
 }
 
-function pad2(n) {
-  return String(n).padStart(2, '0');
-}
-
 function toDateInputValue(d) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
@@ -201,8 +252,7 @@ function parseLocalDateTime(dateStr, timeStr) {
   return new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
 }
 
-function initQueryWindowPreset(preset) {
-  state.activePreset = preset;
+function getPresetRange(preset, multiDayWeekend = false) {
   const now = new Date();
   let start;
   let end;
@@ -213,14 +263,26 @@ function initQueryWindowPreset(preset) {
   } else if (preset === 'weekend') {
     const day = now.getDay(); // 0=Sun..6=Sat
     const daysToSat = (6 - day + 7) % 7 || 7;
-    start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSat, 12, 0, 0, 0);
-    end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSat, 18, 0, 0, 0);
+    if (multiDayWeekend) {
+      const daysToFri = Math.max(0, daysToSat - 1);
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToFri, 16, 0, 0, 0);
+      end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSat + 1, 18, 0, 0, 0);
+    } else {
+      start = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSat, 12, 0, 0, 0);
+      end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + daysToSat, 18, 0, 0, 0);
+    }
   } else {
-    // Today: next full hour, +4h (clamped cleanly within today)
     const nextHour = Math.min(20, now.getHours() + 1);
     start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), nextHour, 0, 0, 0);
     end = new Date(now.getFullYear(), now.getMonth(), now.getDate(), Math.min(23, nextHour + 4), 0, 0, 0);
   }
+
+  return { start, end };
+}
+
+function initQueryWindowPreset(preset) {
+  state.activePreset = preset;
+  const { start, end } = getPresetRange(preset, false);
 
   state.queryStartMs = start.getTime();
   state.queryEndMs = end.getTime();
@@ -233,7 +295,9 @@ function initQueryWindowPreset(preset) {
 
 function syncPresetChipStyles() {
   document.querySelectorAll('#quickChips .chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.preset === state.activePreset);
+    const active = btn.dataset.preset === state.activePreset;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 }
 
@@ -261,10 +325,10 @@ function populateSpotSelect(selectEl, spots, selectedId) {
   const dict = t();
   selectEl.innerHTML = '';
 
-  const islandGroup = document.createElement('optgroup');
-  islandGroup.label = dict.spotZoneIsland;
   const frontGroup = document.createElement('optgroup');
-  frontGroup.label = dict.spotZoneFront;
+  frontGroup.label = dict.zoneFrontHeading;
+  const islandGroup = document.createElement('optgroup');
+  islandGroup.label = dict.zoneIslandHeading;
 
   for (const s of spots) {
     const opt = document.createElement('option');
@@ -291,6 +355,10 @@ function populateAptSelect(selectEl, apartments, selectedApt) {
   }
 }
 
+function isDesktopLayout() {
+  return window.innerWidth >= 980;
+}
+
 function setLanguage(lang) {
   state.lang = lang === 'en' ? 'en' : 'fi';
   localStorage.setItem(STORAGE.lang, state.lang);
@@ -301,89 +369,156 @@ function setLanguage(lang) {
   }
 }
 
-function renderStaticLabels() {
+function renderGateLabels() {
   const dict = t();
-  document.title = `${dict.brand}`;
-  document.getElementById('brandTitle').textContent = dict.brand;
-  document.getElementById('langBtnFi').classList.toggle('active', state.lang === 'fi');
-  document.getElementById('langBtnEn').classList.toggle('active', state.lang === 'en');
+  const isAptStep = state.gateStep === 'apt';
+  document.getElementById('gateStepPill').textContent = isAptStep ? dict.gateStep2Badge : dict.gateStep1Badge;
+  document.getElementById('gateHeading').textContent = isAptStep ? dict.gateAptHeading : dict.gateHeading;
+  document.getElementById('gateSub').textContent = isAptStep ? dict.gateAptSub : dict.gateSub;
 
-  // Gate labels
-  document.getElementById('gateEyebrow').textContent = dict.gateEyebrow;
-  document.getElementById('gateHeading').textContent = dict.gateHeading;
-  document.getElementById('gateSub').textContent = dict.gateSub;
   document.getElementById('pinLabel').textContent = dict.pinLabel;
+  document.getElementById('pinInput').placeholder = dict.pinPlaceholder;
+  const toggleBtn = document.getElementById('pinToggleBtn');
+  toggleBtn.textContent = state.pinVisible ? dict.pinHide : dict.pinShow;
+  toggleBtn.setAttribute('aria-label', state.pinVisible ? dict.pinHideAria : dict.pinShowAria);
+  toggleBtn.setAttribute('aria-pressed', state.pinVisible ? 'true' : 'false');
+
   document.getElementById('pinSubmitBtn').textContent = dict.pinContinue;
   document.getElementById('gateAptLabel').textContent = dict.gateAptLabel;
   document.getElementById('gateSpotLabel').textContent = dict.gateSpotLabel;
   document.getElementById('gateSpotHint').textContent = dict.gateSpotHint;
   document.getElementById('aptConfirmBtn').textContent = dict.aptConfirm;
   document.getElementById('gatePrivacyNote').textContent = dict.gatePrivacyNote;
+}
 
-  // Main app static labels
-  document.getElementById('mapSectionTitle').textContent = dict.mapTitle;
-  const liveIndicator = document.getElementById('liveIndicator');
-  document.getElementById('liveLabel').textContent = liveIndicator.classList.contains('offline')
-    ? dict.liveOffline
-    : dict.liveConnected;
+function renderStaticLabels() {
+  const dict = t();
+  document.title = dict.brandFull;
+  document.getElementById('brandTitleFull').textContent = dict.brandFull;
+  document.getElementById('brandTitleShort').textContent = dict.brandShort;
+
+  const fiBtn = document.getElementById('langBtnFi');
+  const enBtn = document.getElementById('langBtnEn');
+  fiBtn.classList.toggle('active', state.lang === 'fi');
+  enBtn.classList.toggle('active', state.lang === 'en');
+  fiBtn.setAttribute('aria-pressed', state.lang === 'fi' ? 'true' : 'false');
+  enBtn.setAttribute('aria-pressed', state.lang === 'en' ? 'true' : 'false');
+
+  // Localized ARIA labels on shell
+  document.getElementById('langSwitchGroup').setAttribute('aria-label', dict.langSwitchAria);
+  document.getElementById('desktopTabBar').setAttribute('aria-label', dict.mainNavAria);
+  document.getElementById('mobileTabBar').setAttribute('aria-label', dict.mainNavAria);
+  document.getElementById('aptSettingsBtn').setAttribute('aria-label', dict.aptSettingsAria);
+  document.getElementById('offlineBannerText').textContent = dict.offlineBanner;
+
+  // 4-tab labels (desktop + mobile)
+  document.querySelectorAll('[data-i18n-tab="book"]').forEach((el) => { el.textContent = dict.tabBook; });
+  document.querySelectorAll('[data-i18n-tab="requests"]').forEach((el) => { el.textContent = dict.tabRequests; });
+  document.querySelectorAll('[data-i18n-tab="bookings"]').forEach((el) => { el.textContent = dict.tabBookings; });
+  document.querySelectorAll('[data-i18n-tab="space"]').forEach((el) => { el.textContent = dict.tabSpace; });
+
+  renderGateLabels();
+
+  // Tab 1: Book & Map
+  document.getElementById('bookHeading').textContent = dict.bookHeading;
   document.getElementById('chipToday').textContent = dict.chipToday;
   document.getElementById('chipTomorrow').textContent = dict.chipTomorrow;
   document.getElementById('chipWeekend').textContent = dict.chipWeekend;
   document.getElementById('filterDateLabel').textContent = dict.filterDate;
   document.getElementById('filterStartLabel').textContent = dict.filterStart;
   document.getElementById('filterEndLabel').textContent = dict.filterEnd;
-  document.getElementById('legFree').textContent = dict.legFree;
-  document.getElementById('legTaken').textContent = dict.legTaken;
-  document.getElementById('legClosed').textContent = dict.legClosed;
+  document.getElementById('bookViewSwitcher').setAttribute('aria-label', dict.viewSwitcherAria);
+  document.getElementById('viewListLabel').textContent = dict.viewList;
+  document.getElementById('viewMapLabel').textContent = dict.viewMap;
+
+  // Map toolbar & key
+  document.getElementById('mapSectionTitle').textContent = dict.mapTitle;
+  document.getElementById('mapContainer').setAttribute('aria-label', dict.mapRegionAria);
+  document.getElementById('mapZoomGroup').setAttribute('aria-label', dict.mapZoomGroupAria);
+  document.getElementById('mapZoomOutBtn').setAttribute('aria-label', dict.zoomOutAria);
+  document.getElementById('mapZoomInBtn').setAttribute('aria-label', dict.zoomInAria);
+  document.getElementById('mapZoomResetBtn').setAttribute('aria-label', dict.zoomResetAria);
   document.getElementById('mapFocusIslandBtn').textContent = dict.mapFocusIsland;
   document.getElementById('mapExpandBtn').textContent = dict.mapExpand;
-  document.getElementById('fsCloseBtn').textContent = dict.mapCloseFs;
-  document.getElementById('openRequestModalBtn').textContent = dict.btnRequestSpot;
-  document.getElementById('openAvailModalBtn').textContent = dict.btnOpenMySpot;
+  document.getElementById('mapKeyFree').textContent = dict.mapKeyFree;
+  document.getElementById('mapKeyTaken').textContent = dict.mapKeyTaken;
+  document.getElementById('mapKeyClosed').textContent = dict.mapKeyClosed;
+  document.getElementById('mapKeyMine').textContent = dict.mapKeyMine;
 
-  // Tab labels & panel headers
-  document.getElementById('tabLabelHome').textContent = dict.tabHome;
-  document.getElementById('tabLabelMine').textContent = dict.tabMine;
-  document.getElementById('tabLabelAll').textContent = dict.tabAll;
-  document.getElementById('myTabTitle').textContent = dict.myTabTitle;
-  document.getElementById('myBookBtn').textContent = dict.btnRequestSpot;
-  document.getElementById('myOpenSpotBtn').textContent = dict.btnOpenMySpot;
-  document.getElementById('allTabTitle').textContent = dict.allTabTitle;
-  document.getElementById('allTabSubtitle').textContent = dict.allTabSubtitle;
+  // Fullscreen map labels
+  document.getElementById('fullscreenMapOverlay').setAttribute('aria-label', dict.mapFsAria);
+  document.getElementById('fsZoomGroup').setAttribute('aria-label', dict.mapZoomGroupAria);
+  document.getElementById('fsZoomOutBtn').setAttribute('aria-label', dict.zoomOutAria);
+  document.getElementById('fsZoomInBtn').setAttribute('aria-label', dict.zoomInAria);
+  document.getElementById('fsZoomResetBtn').setAttribute('aria-label', dict.zoomResetAria);
+  document.getElementById('fsFocusIslandBtn').textContent = dict.mapFocusIslandShort;
+  document.getElementById('fsCloseBtn').textContent = dict.mapCloseFs;
+
+  // Tab 2: Requests
+  document.getElementById('requestsTitle').textContent = dict.requestsTitle;
+  document.getElementById('requestsSubtitle').textContent = dict.requestsSubtitle;
+  document.getElementById('requestsNewBtn').textContent = dict.newRequestBtn;
+
+  // Tab 3: Bookings
+  document.getElementById('bookingsTitle').textContent = dict.bookingsTitle;
+  document.getElementById('bookingsSubtitle').textContent = dict.bookingsSubtitle;
+  document.getElementById('communityScheduleHeading').textContent = dict.communityScheduleHeading;
+  document.getElementById('scheduleFilterChips').setAttribute('aria-label', dict.scheduleFilterAria);
 
   if (state.apt) {
     document.getElementById('aptPillLabel').textContent = `${dict.aptPrefix} ${state.apt}`;
-    document.getElementById('myTabSubtitle').textContent = dict.myTabSubtitle(state.apt);
   }
 }
 
 function setActiveTab(tab) {
-  if (tab !== 'home' && tab !== 'mine' && tab !== 'all') return;
+  if (!['book', 'requests', 'bookings', 'space'].includes(tab)) return;
   state.activeTab = tab;
   syncTabUI();
+  window.scrollTo({ top: 0, behavior: 'instant' });
 }
 
 function syncTabUI() {
-  document.querySelectorAll('#mainTabBar .tab-btn').forEach((btn) => {
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
     const isActive = btn.dataset.tab === state.activeTab;
     btn.classList.toggle('active', isActive);
     btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
   });
-  document.getElementById('tabPanelHome').classList.toggle('hidden', state.activeTab !== 'home');
-  document.getElementById('tabPanelMine').classList.toggle('hidden', state.activeTab !== 'mine');
-  document.getElementById('tabPanelAll').classList.toggle('hidden', state.activeTab !== 'all');
+  document.getElementById('tabPanelBook').classList.toggle('hidden', state.activeTab !== 'book');
+  document.getElementById('tabPanelRequests').classList.toggle('hidden', state.activeTab !== 'requests');
+  document.getElementById('tabPanelBookings').classList.toggle('hidden', state.activeTab !== 'bookings');
+  document.getElementById('tabPanelSpace').classList.toggle('hidden', state.activeTab !== 'space');
+}
+
+function setMobileBookView(view) {
+  state.mobileBookView = view === 'map' ? 'map' : 'list';
+  const layoutEl = document.querySelector('.book-layout');
+  if (layoutEl) layoutEl.dataset.mobileView = state.mobileBookView;
+
+  const listBtn = document.getElementById('viewListBtn');
+  const mapBtn = document.getElementById('viewMapBtn');
+  listBtn.classList.toggle('active', state.mobileBookView === 'list');
+  mapBtn.classList.toggle('active', state.mobileBookView === 'map');
+  listBtn.setAttribute('aria-pressed', state.mobileBookView === 'list' ? 'true' : 'false');
+  mapBtn.setAttribute('aria-pressed', state.mobileBookView === 'map' ? 'true' : 'false');
 }
 
 function showGate(step = 'pin') {
+  state.gateStep = step === 'apt' ? 'apt' : 'pin';
   document.getElementById('appView').classList.add('hidden');
+  document.getElementById('desktopTabBar').classList.add('hidden');
+  document.getElementById('mobileTabBar').classList.add('hidden');
   document.getElementById('aptSettingsBtn').classList.add('hidden');
+  document.getElementById('offlineBanner').classList.add('hidden');
   document.getElementById('gateView').classList.remove('hidden');
 
   const pinForm = document.getElementById('pinForm');
   const aptForm = document.getElementById('aptSelectForm');
-  if (step === 'apt') {
+  renderGateLabels();
+
+  if (state.gateStep === 'apt') {
     pinForm.classList.add('hidden');
     aptForm.classList.remove('hidden');
+    document.getElementById('gateAptSelect').focus();
   } else {
     aptForm.classList.add('hidden');
     pinForm.classList.remove('hidden');
@@ -398,8 +533,15 @@ function clearSession(reloadGate = true) {
   state.token = '';
   state.apt = '';
   state.defaultSpot = '';
+  state.selectedSpotId = null;
   disconnectSSE();
   if (reloadGate) showGate('pin');
+}
+
+function setOfflineState(offline) {
+  state.isOffline = offline;
+  const banner = document.getElementById('offlineBanner');
+  banner.classList.toggle('hidden', !offline || !state.token);
 }
 
 function disconnectSSE() {
@@ -407,21 +549,19 @@ function disconnectSSE() {
     state.eventSource.close();
     state.eventSource = null;
   }
+  setOfflineState(false);
 }
 
 async function connectSSE() {
   disconnectSSE();
   if (!state.token) return;
-  const indicator = document.getElementById('liveIndicator');
-  const label = document.getElementById('liveLabel');
   try {
     const { ticket } = await apiFetch('/api/events/ticket', { method: 'POST' });
     const es = new EventSource(`/api/events?ticket=${encodeURIComponent(ticket)}`);
     state.eventSource = es;
 
     es.addEventListener('connected', () => {
-      indicator.classList.remove('offline');
-      label.textContent = t().liveConnected;
+      setOfflineState(false);
     });
 
     es.addEventListener('state-changed', () => {
@@ -429,8 +569,7 @@ async function connectSSE() {
     });
 
     es.onerror = () => {
-      indicator.classList.add('offline');
-      label.textContent = t().liveOffline;
+      setOfflineState(true);
       es.close();
       state.eventSource = null;
       if (state.token) {
@@ -438,8 +577,7 @@ async function connectSSE() {
       }
     };
   } catch {
-    indicator.classList.add('offline');
-    label.textContent = t().liveOffline;
+    setOfflineState(true);
   }
 }
 
@@ -454,6 +592,10 @@ async function refreshAll() {
   state.availabilityWindows = data.availabilityWindows || [];
   state.publicUrl = data.publicUrl || '';
 
+  if (state.selectedSpotId === null && isDesktopLayout()) {
+    state.selectedSpotId = getMyDefaultSpot();
+  }
+
   if (state.deepLinkRequestId) {
     try {
       state.deepLinkData = await apiFetch(`/api/requests/${state.deepLinkRequestId}`);
@@ -467,64 +609,292 @@ async function refreshAll() {
   renderAll();
 }
 
+function getVisibleWindows() {
+  return state.availabilityWindows.filter((w) => {
+    const segs = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
+    return segs.some((seg) => seg.endMs > seg.startMs);
+  });
+}
+
+function getWindowSortStart(w) {
+  const segs =
+    Array.isArray(w.remainingSegments) && w.remainingSegments.length
+      ? w.remainingSegments
+      : [{ startMs: w.startMs, endMs: w.endMs }];
+  return segs[0].startMs;
+}
+
 function renderAll() {
   const dict = t();
   document.getElementById('gateView').classList.add('hidden');
   document.getElementById('appView').classList.remove('hidden');
+  document.getElementById('desktopTabBar').classList.remove('hidden');
+  document.getElementById('mobileTabBar').classList.remove('hidden');
   document.getElementById('aptSettingsBtn').classList.remove('hidden');
   document.getElementById('aptPillLabel').textContent = `${dict.aptPrefix} ${state.apt}`;
-  document.getElementById('myTabSubtitle').textContent = dict.myTabSubtitle(state.apt);
 
   syncTabUI();
+  setMobileBookView(state.mobileBookView);
   renderDeepLinkSpotlight();
-  renderMapAndStats();
-  renderSpotDetail();
-  renderHomeRequests();
   renderTabBadges();
-  renderMyBookingsTab();
-  renderAllActivityTab();
+  renderBookTab();
+  renderRequestsTab();
+  renderBookingsTab();
+  renderMySpaceTab();
 }
 
-function renderMapAndStats() {
+function renderTabBadges() {
+  const openRequestsCount = state.openRequests.length;
+  const myBookingsCount = state.confirmedBookings.filter(
+    (b) => b.borrowerApt === state.apt || b.lenderApt === state.apt
+  ).length;
+
+  document.querySelectorAll('[data-badge="requests"]').forEach((el) => {
+    el.textContent = String(openRequestsCount);
+    el.classList.toggle('hidden', openRequestsCount === 0);
+  });
+
+  document.querySelectorAll('[data-badge="bookings"]').forEach((el) => {
+    el.textContent = String(myBookingsCount);
+    el.classList.toggle('hidden', myBookingsCount === 0);
+  });
+}
+
+/* ===========================
+   TAB 1: Varaa / Book + Map
+   =========================== */
+function renderBookTab() {
   const dict = t();
-  let freeCount = 0;
-  let takenCount = 0;
-  let closedCount = 0;
-  for (const s of state.layout.spots) {
-    const st = state.spotStates[s.id]?.state || 'closed';
-    if (st === 'free') freeCount += 1;
-    else if (st === 'taken') takenCount += 1;
-    else closedCount += 1;
+  const spots = state.layout?.spots || [];
+  const freeSpots = spots.filter((s) => state.spotStates[s.id]?.state === 'free');
+  const otherFreeSpots = freeSpots.filter((s) => state.spotStates[s.id]?.availability?.ownerApt !== state.apt);
+
+  // 1. Single plain availability strip
+  const strip = document.getElementById('availabilityStrip');
+  if (freeSpots.length > 0) {
+    strip.className = 'availability-strip availability-strip-free';
+    strip.innerHTML = `${ICONS.check}<span>${dict.statusFreeCount(freeSpots.length)}</span>`;
+  } else {
+    strip.className = 'availability-strip availability-strip-none';
+    strip.innerHTML = `${ICONS.clock}<span>${dict.statusNoFree}</span>`;
   }
-  document.getElementById('statFree').textContent = dict.statFree(freeCount);
-  document.getElementById('statTaken').textContent = dict.statTaken(takenCount);
-  document.getElementById('statClosed').textContent = dict.statClosed(closedCount);
+
+  // 2. Free spots list
+  const freeWrap = document.getElementById('bookFreeWrap');
+  const freeList = document.getElementById('bookFreeList');
+  if (freeSpots.length > 0) {
+    freeWrap.classList.remove('hidden');
+    document.getElementById('bookFreeHeading').textContent = dict.availableSpotsHeading(freeSpots.length);
+    freeList.innerHTML = '';
+    for (const spot of freeSpots) {
+      freeList.appendChild(buildBookFreeSpotCard(spot, state.spotStates[spot.id].availability));
+    }
+  } else {
+    freeWrap.classList.add('hidden');
+    freeList.innerHTML = '';
+  }
+
+  // 3. Ask Neighbors CTA + Guardrail #3 ("other times available" hint)
+  const askSection = document.getElementById('bookAskSection');
+  const otherTimesCount = getVisibleWindows().filter((w) => w.ownerApt !== state.apt).length;
+
+  if (freeSpots.length === 0) {
+    askSection.innerHTML = `
+      <div class="card ask-card">
+        <h2 class="ask-card-title">${dict.askNeighborsTitle}</h2>
+        <p class="ask-card-desc">${dict.askNeighborsDesc}</p>
+        ${
+          otherTimesCount > 0
+            ? `<button type="button" class="other-times-btn" id="viewOtherTimesBtn">
+                 <span>${dict.otherTimesBanner(otherTimesCount)}</span>
+               </button>`
+            : ''
+        }
+        <button type="button" class="btn btn-primary btn-lg btn-full" id="bookAskNeighborsBtn">${dict.askNeighborsBtn}</button>
+      </div>
+    `;
+    document.getElementById('bookAskNeighborsBtn').addEventListener('click', () => openRequestModal());
+    document.getElementById('viewOtherTimesBtn')?.addEventListener('click', () => {
+      state.scheduleFilter = 'windows';
+      renderBookingsTab();
+      setActiveTab('bookings');
+    });
+  } else {
+    askSection.innerHTML = `
+      <div class="stack-sm">
+        ${
+          otherFreeSpots.length === 0 && otherTimesCount > 0
+            ? `<button type="button" class="other-times-btn" id="viewOtherTimesBtn">
+                 <span>${dict.otherTimesBanner(otherTimesCount)}</span>
+               </button>`
+            : ''
+        }
+        <button type="button" class="btn btn-secondary btn-full" id="bookAskOtherBtn">${dict.askNeighborsOtherBtn}</button>
+      </div>
+    `;
+    document.getElementById('bookAskOtherBtn').addEventListener('click', () => openRequestModal());
+    document.getElementById('viewOtherTimesBtn')?.addEventListener('click', () => {
+      state.scheduleFilter = 'windows';
+      renderBookingsTab();
+      setActiveTab('bookings');
+    });
+  }
+
+  // 4. Collapsible All 29 Spots accordion
+  const toggleBtn = document.getElementById('allSpotsToggleBtn');
+  const toggleLabel = document.getElementById('allSpotsToggleLabel');
+  const listWrap = document.getElementById('allSpotsListWrap');
+  toggleBtn.setAttribute('aria-expanded', state.allSpotsExpanded ? 'true' : 'false');
+  toggleLabel.textContent = state.allSpotsExpanded ? dict.allSpotsHide : dict.allSpotsToggle(spots.length);
+  listWrap.classList.toggle('hidden', !state.allSpotsExpanded);
+  if (state.allSpotsExpanded) {
+    renderAllSpotsAccordion(listWrap);
+  }
+
+  // 5. Interactive Map & Desktop Spot Detail
+  renderMap();
+  renderDesktopSpotDetail();
+}
+
+function buildBookFreeSpotCard(spot, av) {
+  const dict = t();
+  const card = document.createElement('article');
+  const isOwn = av.ownerApt === state.apt;
+  card.className = `item-card ${isOwn ? 'item-card-mine' : 'item-card-free'}`;
+
+  const zoneText = spot.zone === 'island' ? dict.spotZoneIsland : dict.spotZoneFront;
+  const range = formatRange(av.startMs, av.endMs, state.lang);
+
+  card.innerHTML = `
+    <div class="item-card-top">
+      <div class="badge-row">
+        ${
+          isOwn
+            ? `<span class="badge badge-teal">${ICONS.star} ${dict.badgeYourOpenSpot}</span>`
+            : `<span class="badge badge-free">${ICONS.check} ${dict.badgeReadyToBook}</span>`
+        }
+      </div>
+      <span class="time-pill">${range}</span>
+    </div>
+    <h3 class="item-title">${dict.spotLabel(spot.label)}</h3>
+    <p class="item-meta">${zoneText} · ${dict.aptPrefix} ${av.ownerApt}</p>
+    ${av.note ? `<div class="item-note">${escapeHtml(av.note)}</div>` : ''}
+    <div class="item-actions">
+      ${
+        isOwn
+          ? `<button type="button" class="btn btn-danger-outline btn-full" data-act="closeWin">${dict.closeFreeTimeBtn}</button>`
+          : `<button type="button" class="btn btn-primary btn-full" data-act="book">${dict.bookSpotBtn(spot.label)}</button>`
+      }
+    </div>
+  `;
+
+  card.querySelector('[data-act="book"]')?.addEventListener('click', () => {
+    state.selectedSpotId = spot.id;
+    openReserveModal(spot.id, av);
+  });
+  card.querySelector('[data-act="closeWin"]')?.addEventListener('click', () => confirmCloseAvailability(av));
+  return card;
+}
+
+function renderAllSpotsAccordion(container) {
+  const dict = t();
+  const spots = state.layout?.spots || [];
+  const islandSpots = spots.filter((s) => s.zone === 'island');
+  const frontSpots = spots.filter((s) => s.zone !== 'island');
+
+  const renderGroup = (title, groupSpots) => {
+    const groupEl = document.createElement('div');
+    const heading = document.createElement('h3');
+    heading.className = 'spot-zone-group-title';
+    heading.textContent = title;
+    groupEl.appendChild(heading);
+
+    const list = document.createElement('div');
+    list.className = 'spot-mini-list';
+
+    for (const spot of groupSpots) {
+      const info = state.spotStates[spot.id] || { state: 'closed' };
+      const own = isMySpot(spot.id);
+      let badgeHtml = `<span class="badge badge-closed">${ICONS.lock} ${dict.badgeClosed}</span>`;
+      if (info.state === 'free') {
+        badgeHtml = `<span class="badge badge-free">${ICONS.check} ${dict.badgeFree}</span>`;
+      } else if (info.state === 'taken') {
+        badgeHtml = `<span class="badge badge-taken">${ICONS.car} ${dict.badgeTaken}</span>`;
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'spot-row-btn';
+      btn.innerHTML = `
+        <span class="spot-row-left">
+          <span class="spot-row-name">${dict.spotLabel(spot.label)}</span>
+          ${own ? `<span class="badge badge-teal">${ICONS.star} ${dict.badgeMine}</span>` : ''}
+        </span>
+        ${badgeHtml}
+      `;
+      btn.addEventListener('click', () => {
+        state.selectedSpotId = spot.id;
+        renderMap();
+        renderDesktopSpotDetail();
+        if (!isDesktopLayout()) {
+          openSpotSheet(spot.id, btn);
+        }
+      });
+      list.appendChild(btn);
+    }
+
+    groupEl.appendChild(list);
+    return groupEl;
+  };
+
+  container.innerHTML = '';
+  container.appendChild(renderGroup(dict.zoneIslandHeading, islandSpots));
+  container.appendChild(renderGroup(dict.zoneFrontHeading, frontSpots));
+}
+
+function getMapRenderOptions(zoom, onSelectSpot) {
+  const dict = t();
+  return {
+    layout: state.layout,
+    spotStates: state.spotStates,
+    selectedSpotId: state.selectedSpotId,
+    currentApt: state.apt,
+    ownedSpotIds: getMyOwnedSpots().map((s) => s.id),
+    zoom,
+    labels: {
+      rock: dict.mapLandmarkRock,
+      play1: dict.mapLandmarkPlay1,
+      play2: dict.mapLandmarkPlay2,
+      tech: dict.mapLandmarkTech,
+      mapAria: dict.mapRegionAria,
+      statusFree: dict.badgeFree,
+      statusTaken: dict.badgeTaken,
+      statusClosed: dict.badgeClosed,
+      bayAria: dict.mapBayAria,
+    },
+    onSelectSpot,
+  };
+}
+
+function renderMap() {
+  if (!state.layout) return;
   document.getElementById('mapZoomResetBtn').textContent = `${Math.round(state.mapZoom * 100)}%`;
 
   const mainViewport = document.getElementById('mapContainer');
   const prevScrollX = mainViewport.scrollLeft;
   const prevScrollY = mainViewport.scrollTop;
 
-  const mapLabels = {
-    rock: dict.mapLandmarkRock,
-    play1: dict.mapLandmarkPlay1,
-    play2: dict.mapLandmarkPlay2,
-    tech: dict.mapLandmarkTech,
-  };
-
-  renderYardMap(mainViewport, {
-    layout: state.layout,
-    spotStates: state.spotStates,
-    selectedSpotId: state.selectedSpotId,
-    currentApt: state.apt,
-    zoom: state.mapZoom,
-    labels: mapLabels,
-    onSelectSpot: (spotId) => {
+  renderYardMap(
+    mainViewport,
+    getMapRenderOptions(state.mapZoom, (spotId) => {
       state.selectedSpotId = spotId;
-      renderMapAndStats();
-      renderSpotDetail();
-    },
-  });
+      renderMap();
+      renderDesktopSpotDetail();
+      if (!isDesktopLayout()) {
+        openSpotSheet(spotId);
+      }
+    })
+  );
 
   if (state.mapZoom > 1) {
     mainViewport.scrollLeft = prevScrollX;
@@ -540,7 +910,6 @@ function centerViewportOnIsland(viewport) {
   requestAnimationFrame(() => {
     const maxX = Math.max(0, viewport.scrollWidth - viewport.clientWidth);
     const maxY = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
-    // Island bays 22–29 sit near x≈52%, y≈54% of the tightened viewBox
     viewport.scrollTo({
       left: Math.round(maxX * 0.54),
       top: Math.round(maxY * 0.54),
@@ -550,149 +919,191 @@ function centerViewportOnIsland(viewport) {
 }
 
 function renderFullscreenMap() {
-  const dict = t();
   document.getElementById('fsZoomResetBtn').textContent = `${Math.round(state.fsMapZoom * 100)}%`;
   const fsViewport = document.getElementById('fsMapContainer');
   const prevX = fsViewport.scrollLeft;
   const prevY = fsViewport.scrollTop;
 
-  renderYardMap(fsViewport, {
-    layout: state.layout,
-    spotStates: state.spotStates,
-    selectedSpotId: state.selectedSpotId,
-    currentApt: state.apt,
-    zoom: state.fsMapZoom,
-    labels: {
-      rock: dict.mapLandmarkRock,
-      play1: dict.mapLandmarkPlay1,
-      play2: dict.mapLandmarkPlay2,
-      tech: dict.mapLandmarkTech,
-    },
-    onSelectSpot: (spotId) => {
+  renderYardMap(
+    fsViewport,
+    getMapRenderOptions(state.fsMapZoom, (spotId) => {
       state.selectedSpotId = spotId;
-      renderMapAndStats();
-      renderSpotDetail();
-    },
-  });
+      renderMap();
+      renderDesktopSpotDetail();
+      renderSpotDetailInto(document.getElementById('fsSpotDetail'), { fromFullscreen: true, showClose: false });
+    })
+  );
 
   if (state.fsMapZoom > 1) {
     fsViewport.scrollLeft = prevX;
     fsViewport.scrollTop = prevY;
   }
-  renderSpotDetailInto(document.getElementById('fsSpotDetail'), true);
+  renderSpotDetailInto(document.getElementById('fsSpotDetail'), { fromFullscreen: true, showClose: false });
 }
 
 function openFullscreenMap() {
+  state.lastFsTrigger = document.activeElement;
   state.fsMapOpen = true;
   state.fsMapZoom = window.innerWidth < 700 ? 1.65 : 1.35;
   document.getElementById('fullscreenMapOverlay').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
   renderFullscreenMap();
   centerViewportOnIsland(document.getElementById('fsMapContainer'));
+  document.getElementById('fsCloseBtn').focus();
 }
 
 function closeFullscreenMap() {
   state.fsMapOpen = false;
   document.getElementById('fullscreenMapOverlay').classList.add('hidden');
   document.body.style.overflow = '';
-}
-
-function renderSpotDetail() {
-  renderSpotDetailInto(document.getElementById('spotDetailCard'), false);
-  if (state.fsMapOpen) {
-    renderSpotDetailInto(document.getElementById('fsSpotDetail'), true);
+  if (state.lastFsTrigger && typeof state.lastFsTrigger.focus === 'function') {
+    state.lastFsTrigger.focus();
   }
 }
 
-function renderSpotDetailInto(card, fromFullscreen) {
+function renderDesktopSpotDetail() {
+  renderSpotDetailInto(document.getElementById('desktopSpotDetail'), { fromFullscreen: false, showClose: false });
+}
+
+function openSpotSheet(spotId, triggerEl = null) {
+  state.lastSheetTrigger = triggerEl || document.activeElement;
+  state.selectedSpotId = spotId;
+  const backdrop = document.getElementById('spotSheetBackdrop');
+  const card = document.getElementById('spotSheetCard');
+  renderSpotDetailInto(card, { fromFullscreen: false, showClose: true });
+  backdrop.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+  const closeBtn = card.querySelector('[data-sheet-close]');
+  if (closeBtn) closeBtn.focus();
+  else card.focus();
+}
+
+function closeSpotSheet() {
+  const backdrop = document.getElementById('spotSheetBackdrop');
+  if (backdrop.classList.contains('hidden')) return;
+  backdrop.classList.add('hidden');
+  document.getElementById('spotSheetCard').innerHTML = '';
+  document.body.style.overflow = '';
+  if (state.lastSheetTrigger && typeof state.lastSheetTrigger.focus === 'function') {
+    state.lastSheetTrigger.focus();
+  }
+}
+
+function renderSpotDetailInto(container, { fromFullscreen = false, showClose = false } = {}) {
   const dict = t();
-  const spot = state.layout.spots.find((s) => s.id === state.selectedSpotId);
+  const spot = state.layout?.spots?.find((s) => s.id === state.selectedSpotId);
   if (!spot) {
-    card.innerHTML = `<p class="spot-detail-sub">${dict.spotSelectPrompt}</p>`;
+    container.innerHTML = `<p class="item-meta">${dict.mapTapPrompt}</p>`;
     return;
   }
 
   const info = state.spotStates[spot.id] || { state: 'closed' };
   const zoneText = spot.zone === 'island' ? dict.spotZoneIsland : dict.spotZoneFront;
+  const owned = isMySpot(spot.id);
 
-  let badgeClass = 'badge-gray';
-  let badgeText = dict.spotClosedBadge;
-  let subHtml = `<p class="spot-detail-sub">${dict.spotClosedSub}</p>`;
+  let badgeHtml = `<span class="badge badge-closed">${ICONS.lock} ${dict.badgeClosed}</span>`;
+  let bodyHtml = `<p class="item-meta">${owned ? dict.spotClosedMineSub : dict.spotClosedSub}</p>`;
   let actionsHtml = '';
 
   if (info.state === 'free' && info.availability) {
     const av = info.availability;
-    badgeClass = 'badge-green';
-    badgeText = dict.spotFreeBadge;
     const range = formatRange(av.startMs, av.endMs, state.lang);
-    subHtml = `<p class="spot-detail-sub">${dict.spotFreeSub(`${dict.aptPrefix} ${av.ownerApt}`, range)}</p>`;
+    badgeHtml = `<span class="badge badge-free">${ICONS.check} ${dict.badgeReadyToBook}</span>`;
+    bodyHtml = `<p class="item-meta">${dict.spotFreeSub(`${dict.aptPrefix} ${av.ownerApt}`, range)}</p>`;
     if (av.note) {
-      subHtml += `<div class="item-note">${escapeHtml(av.note)}</div>`;
+      bodyHtml += `<div class="item-note">${escapeHtml(av.note)}</div>`;
     }
     if (av.ownerApt === state.apt) {
       actionsHtml = `
-        <span class="spot-detail-sub">${dict.ownOpenWindowHint}</span>
-        <button type="button" class="btn btn-danger-outline btn-sm" data-spot-act="closeWin">${dict.closeWindowBtn}</button>
+        <button type="button" class="btn btn-danger-outline btn-lg btn-full" data-spot-act="closeWin">${dict.closeFreeTimeBtn}</button>
       `;
     } else {
       actionsHtml = `
-        <button type="button" class="btn btn-primary btn-full" data-spot-act="reserve">${dict.reserveSpotBtn(spot.label)}</button>
+        <button type="button" class="btn btn-primary btn-lg btn-full" data-spot-act="reserve">${dict.bookSpotBtn(spot.label)}</button>
       `;
     }
   } else if (info.state === 'taken' && info.booking) {
     const b = info.booking;
-    badgeClass = 'badge-red';
-    badgeText = dict.spotTakenBadge;
     const range = formatRange(b.startMs, b.endMs, state.lang);
-    subHtml = `<p class="spot-detail-sub">${dict.spotTakenSub(`${dict.aptPrefix} ${b.lenderApt}`, `${dict.aptPrefix} ${b.borrowerApt}`, range)}</p>`;
+    badgeHtml = `<span class="badge badge-taken">${ICONS.car} ${dict.badgeTaken}</span>`;
+    bodyHtml = `<p class="item-meta">${dict.spotTakenSub(`${dict.aptPrefix} ${b.lenderApt}`, `${dict.aptPrefix} ${b.borrowerApt}`, range)}</p>`;
     if (b.note) {
-      subHtml += `<div class="item-note">${escapeHtml(b.note)}</div>`;
+      bodyHtml += `<div class="item-note">${escapeHtml(b.note)}</div>`;
     }
     if (b.lenderApt === state.apt) {
-      actionsHtml = `<button type="button" class="btn btn-danger-outline btn-sm" data-spot-act="reclaim">${dict.reclaimBtn}</button>`;
+      actionsHtml = `<button type="button" class="btn btn-danger-outline btn-lg btn-full" data-spot-act="reclaim">${dict.reclaimBtn}</button>`;
     } else if (b.borrowerApt === state.apt) {
-      actionsHtml = `<button type="button" class="btn btn-secondary btn-sm" data-spot-act="release">${dict.releaseBtn}</button>`;
+      actionsHtml = `<button type="button" class="btn btn-secondary btn-lg btn-full" data-spot-act="cancelBook">${dict.cancelBookingBtn}</button>`;
     }
   } else {
-    const owned = isMySpot(spot.id);
-    subHtml = `<p class="spot-detail-sub">${owned ? dict.spotClosedMineSub : dict.spotClosedSub}</p>`;
     actionsHtml = owned
-      ? `<button type="button" class="btn btn-primary btn-sm" data-spot-act="openAvail">${dict.openThisSpotBtn(spot.label)}</button>`
-      : `<button type="button" class="btn btn-primary btn-sm" data-spot-act="requestWa">${dict.requestViaWaBtn}</button>`;
+      ? `<button type="button" class="btn btn-primary btn-lg btn-full" data-spot-act="openAvail">${dict.openThisSpotBtn(spot.label)}</button>`
+      : `<button type="button" class="btn btn-primary btn-lg btn-full" data-spot-act="requestWa">${dict.askNeighborsFromSpotBtn}</button>`;
   }
 
-  card.innerHTML = `
-    <div class="spot-detail-top">
-      <div>
-        <h2 class="spot-detail-title">${dict.spotLabel(spot.label)}</h2>
-        <p class="spot-detail-sub">${zoneText}</p>
+  container.innerHTML = showClose
+    ? `
+      <div class="stack-sm">
+        <div class="spot-sheet-head">
+          <div style="min-width:0;">
+            <h2 class="item-title" id="spotSheetTitle">${dict.spotLabel(spot.label)}</h2>
+            <p class="item-meta">${zoneText}${owned ? ` · ${dict.badgeMine}` : ''}</p>
+          </div>
+          <button type="button" class="modal-close" data-sheet-close aria-label="${dict.closeAria}">×</button>
+        </div>
+        <div class="badge-row">${badgeHtml}</div>
+        ${bodyHtml}
+        ${actionsHtml ? `<div class="item-actions">${actionsHtml}</div>` : ''}
       </div>
-      <span class="badge ${badgeClass}">${badgeText}</span>
-    </div>
-    ${subHtml}
-    <div class="spot-detail-actions">${actionsHtml}</div>
-  `;
+    `
+    : `
+      <div class="stack-sm">
+        <div class="item-card-top">
+          <div>
+            <h2 class="item-title">${dict.spotLabel(spot.label)}</h2>
+            <p class="item-meta">${zoneText}${owned ? ` · ${dict.badgeMine}` : ''}</p>
+          </div>
+          <div class="badge-row">${badgeHtml}</div>
+        </div>
+        ${bodyHtml}
+        ${actionsHtml ? `<div class="item-actions">${actionsHtml}</div>` : ''}
+      </div>
+    `;
 
-  card.querySelector('[data-spot-act="reserve"]')?.addEventListener('click', () => {
+  container.querySelector('[data-sheet-close]')?.addEventListener('click', closeSpotSheet);
+  container.querySelector('[data-spot-act="reserve"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
     if (fromFullscreen) closeFullscreenMap();
     openReserveModal(spot.id, info.availability);
   });
-  card.querySelector('[data-spot-act="openAvail"]')?.addEventListener('click', () => {
+  container.querySelector('[data-spot-act="openAvail"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
     if (fromFullscreen) closeFullscreenMap();
     openAvailabilityModal(spot.id);
   });
-  card.querySelector('[data-spot-act="requestWa"]')?.addEventListener('click', () => {
+  container.querySelector('[data-spot-act="requestWa"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
     if (fromFullscreen) closeFullscreenMap();
     openRequestModal();
   });
-  card.querySelector('[data-spot-act="closeWin"]')?.addEventListener('click', () => handleCloseAvailability(info.availability.id));
-  card.querySelector('[data-spot-act="reclaim"]')?.addEventListener('click', () => {
-    if (fromFullscreen) closeFullscreenMap();
-    handleReclaimBooking(info.booking);
+  container.querySelector('[data-spot-act="closeWin"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
+    confirmCloseAvailability(info.availability);
   });
-  card.querySelector('[data-spot-act="release"]')?.addEventListener('click', () => handleReleaseBooking(info.booking));
+  container.querySelector('[data-spot-act="reclaim"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
+    if (fromFullscreen) closeFullscreenMap();
+    confirmReclaimBooking(info.booking);
+  });
+  container.querySelector('[data-spot-act="cancelBook"]')?.addEventListener('click', () => {
+    if (showClose) closeSpotSheet();
+    confirmCancelBooking(info.booking);
+  });
 }
 
+/* ===========================
+   Deep-Link Spotlight (/r/:id)
+   =========================== */
 function renderDeepLinkSpotlight() {
   const wrap = document.getElementById('deepLinkSection');
   if (!state.deepLinkRequestId || !state.deepLinkData) {
@@ -704,8 +1115,9 @@ function renderDeepLinkSpotlight() {
   const dict = t();
   const { request: req, booking } = state.deepLinkData;
   const range = formatRange(req.startMs, req.endMs, state.lang);
+  const ownedSpots = getMyOwnedSpots();
   const defaultSpot = getMyDefaultSpot();
-  const defaultLabel = getSpotLabel(defaultSpot);
+  let chosenSpotId = ownedSpots.some((s) => s.id === defaultSpot) ? defaultSpot : (ownedSpots[0]?.id || defaultSpot);
 
   wrap.classList.remove('hidden');
 
@@ -713,14 +1125,14 @@ function renderDeepLinkSpotlight() {
     wrap.innerHTML = `
       <div class="spotlight-card">
         <div class="spotlight-header">
-          <span class="badge badge-green">${dict.badgeFilled}</span>
-          <button type="button" class="btn-link" id="dismissSpotlightBtn">${dict.spotlightBackBtn}</button>
+          <span class="badge badge-free">${ICONS.check} ${dict.badgeFilled}</span>
         </div>
         <h2 class="item-title">${dict.spotlightFilledTitle}</h2>
-        <p class="item-meta">${range}</p>
-        <p class="spot-detail-sub" style="margin-top:8px;">
+        <p class="time-pill">${range}</p>
+        <p class="item-meta">
           ${dict.spotlightFilledDesc(booking.spotLabel, `${dict.aptPrefix} ${booking.lenderApt}`, `${dict.aptPrefix} ${booking.borrowerApt}`)}
         </p>
+        <button type="button" class="btn btn-secondary btn-full" id="dismissSpotlightBtn">${dict.spotlightBackBtn}</button>
       </div>
     `;
     document.getElementById('dismissSpotlightBtn').addEventListener('click', clearDeepLink);
@@ -734,41 +1146,42 @@ function renderDeepLinkSpotlight() {
   wrap.innerHTML = `
     <div class="spotlight-card">
       <div class="spotlight-header">
-        <span class="badge badge-amber">${dict.spotlightOpenTitle}</span>
-        <button type="button" class="btn-link" id="dismissSpotlightBtn">${dict.spotlightBackBtn}</button>
+        <span class="badge badge-amber">${ICONS.clock} ${dict.spotlightOpenTitle}</span>
       </div>
-      <h2 class="item-title" style="font-size:18px;">${range}</h2>
+      <h2 class="item-title">${range}</h2>
       <p class="item-meta">${dict.requestedBy(req.requesterApt)}</p>
       ${req.note ? `<div class="item-note">${escapeHtml(req.note)}</div>` : ''}
 
       ${
         isMine
           ? `
-            <p class="spot-detail-sub" style="margin-top:12px;">${dict.ownRequestNote}</p>
-            <div class="spot-detail-actions">
-              <button type="button" class="btn btn-whatsapp btn-sm" id="spotShareWaBtn">${dict.shareWaBtn}</button>
-              <button type="button" class="btn btn-secondary btn-sm" id="spotCopyMsgBtn">${dict.copyMsgBtn}</button>
-              <button type="button" class="btn btn-danger-outline btn-sm" id="spotCancelReqBtn">${dict.cancelRequestBtn}</button>
+            <p class="item-meta">${dict.ownRequestNote}</p>
+            <div class="item-actions">
+              <button type="button" class="btn btn-whatsapp" id="spotShareWaBtn">${dict.shareWaBtn}</button>
+              <button type="button" class="btn btn-secondary" id="spotCopyMsgBtn">${dict.copyMsgBtn}</button>
+              <button type="button" class="btn btn-danger-outline" id="spotCancelReqBtn">${dict.cancelRequestBtn}</button>
             </div>
           `
           : `
-            <div style="margin-top:14px;">
-              <button type="button" class="btn btn-primary btn-full" id="spotlightOfferBtn">${dict.offerMySpotBtn(defaultLabel)}</button>
-            </div>
-            <div style="text-align:center;margin-top:6px;">
-              <button type="button" class="btn-link" id="toggleSpotOverrideBtn">${dict.changeSpotLink}</button>
-            </div>
-            <div class="inline-spot-picker hidden" id="inlineSpotPicker">
-              <label for="overrideSpotSelect" style="font-size:12.5px;font-weight:700;">${dict.fieldSpot}:</label>
-              <select id="overrideSpotSelect"></select>
-            </div>
+            ${
+              ownedSpots.length > 1
+                ? `
+                  <div class="field">
+                    <label for="spotlightSpotSelect">${dict.spotToOfferLabel}</label>
+                    <select id="spotlightSpotSelect"></select>
+                  </div>
+                `
+                : ''
+            }
+            <button type="button" class="btn btn-primary btn-lg btn-full" id="spotlightOfferBtn">${dict.offerMySpotBtn(getSpotLabel(chosenSpotId))}</button>
             <div class="tip-banner">
-              <span>👍</span>
+              <span aria-hidden="true">👍</span>
               <span>${dict.waTipBanner}</span>
             </div>
-            <p class="reclaim-hint">${dict.reclaimHint}</p>
+            <p class="field-hint">${dict.reclaimHint}</p>
           `
       }
+      <button type="button" class="btn btn-secondary btn-full" id="dismissSpotlightBtn">${dict.spotlightBackBtn}</button>
     </div>
   `;
 
@@ -777,28 +1190,17 @@ function renderDeepLinkSpotlight() {
   if (isMine) {
     document.getElementById('spotShareWaBtn').addEventListener('click', () => openWhatsApp(waMsg));
     document.getElementById('spotCopyMsgBtn').addEventListener('click', () => copyText(waMsg));
-    document.getElementById('spotCancelReqBtn').addEventListener('click', () => handleCancelRequest(req.id));
+    document.getElementById('spotCancelReqBtn').addEventListener('click', () => confirmCancelRequest(req));
   } else {
-    const ownedSpots = getMyOwnedSpots();
-    let chosenSpotId = ownedSpots.some((s) => s.id === defaultSpot) ? defaultSpot : (ownedSpots[0]?.id || defaultSpot);
-    const selectEl = document.getElementById('overrideSpotSelect');
-    const toggleBtn = document.getElementById('toggleSpotOverrideBtn');
-    if (ownedSpots.length <= 1) {
-      toggleBtn.classList.add('hidden');
-    } else {
-      populateSpotSelect(selectEl, ownedSpots, chosenSpotId);
-      toggleBtn.addEventListener('click', () => {
-        document.getElementById('inlineSpotPicker').classList.toggle('hidden');
-      });
-      selectEl.addEventListener('change', () => {
-        chosenSpotId = selectEl.value;
+    const sel = document.getElementById('spotlightSpotSelect');
+    if (sel) {
+      populateSpotSelect(sel, ownedSpots, chosenSpotId);
+      sel.addEventListener('change', () => {
+        chosenSpotId = sel.value;
         document.getElementById('spotlightOfferBtn').textContent = dict.offerMySpotBtn(getSpotLabel(chosenSpotId));
       });
     }
-
-    document.getElementById('spotlightOfferBtn').addEventListener('click', () => {
-      handleOfferSpot(req, chosenSpotId);
-    });
+    document.getElementById('spotlightOfferBtn').addEventListener('click', () => confirmOfferSpot(req, chosenSpotId));
   }
 }
 
@@ -809,109 +1211,36 @@ function clearDeepLink() {
   renderDeepLinkSpotlight();
 }
 
-function renderHomeRequests() {
+/* ===========================
+   TAB 2: Pyynnöt / Requests
+   =========================== */
+function renderRequestsTab() {
   const dict = t();
-  const requests = state.openRequests.slice().sort((a, b) => a.startMs - b.startMs);
-  document.getElementById('homeRequestsHeading').textContent = dict.openRequestsHeading(requests.length);
-  const list = document.getElementById('homeRequestsList');
-  if (requests.length === 0) {
-    list.innerHTML = `<div class="empty-card empty-card-compact">${dict.emptyRequests}</div>`;
-    return;
-  }
-  list.innerHTML = '';
-  for (const req of requests) {
-    list.appendChild(buildRequestCard(req));
-  }
-}
+  const sorted = state.openRequests.slice().sort((a, b) => a.startMs - b.startMs);
+  const neighborReqs = sorted.filter((r) => r.requesterApt !== state.apt);
+  const myReqs = sorted.filter((r) => r.requesterApt === state.apt);
 
-function getVisibleWindows() {
-  return state.availabilityWindows.filter((w) => {
-    const segs = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
-    return segs.some((seg) => seg.endMs > seg.startMs);
-  });
-}
-
-function getWindowSortStart(w) {
-  const segs = Array.isArray(w.remainingSegments) && w.remainingSegments.length
-    ? w.remainingSegments
-    : [{ startMs: w.startMs, endMs: w.endMs }];
-  return segs[0].startMs;
-}
-
-function renderTabBadges() {
-  const visibleWindows = getVisibleWindows();
-  const myBookingsCount = state.confirmedBookings.filter(
-    (b) => b.borrowerApt === state.apt || b.lenderApt === state.apt
-  ).length;
-  const myRequestsCount = state.openRequests.filter((r) => r.requesterApt === state.apt).length;
-  const myWindowsCount = visibleWindows.filter((w) => w.ownerApt === state.apt).length;
-  const myTotal = myBookingsCount + myRequestsCount + myWindowsCount;
-
-  const allTotal = state.confirmedBookings.length + visibleWindows.length + state.openRequests.length;
-
-  const mineBadge = document.getElementById('tabBadgeMine');
-  mineBadge.textContent = String(myTotal);
-  mineBadge.classList.toggle('hidden', myTotal === 0);
-
-  const allBadge = document.getElementById('tabBadgeAll');
-  allBadge.textContent = String(allTotal);
-  allBadge.classList.toggle('hidden', allTotal === 0);
-}
-
-function buildBookingCard(b, { showRoleBadge = false } = {}) {
-  const dict = t();
-  const card = document.createElement('article');
-  const isBorrower = b.borrowerApt === state.apt;
-  const isLender = b.lenderApt === state.apt;
-  card.className = `item-card ${isBorrower || isLender ? 'item-card-mine' : 'item-card-booking'}`;
-
-  const range = formatRange(b.startMs, b.endMs, state.lang);
-  const todayBadge = isToday(b.startMs) ? `<span class="badge badge-green">${dict.badgeToday}</span>` : '';
-
-  let primaryBadge = `<span class="badge badge-red">${dict.badgeReserved}</span>`;
-  let metaLine = `${dict.aptPrefix} ${b.lenderApt} → ${dict.aptPrefix} ${b.borrowerApt}`;
-
-  if (showRoleBadge) {
-    if (isBorrower) {
-      primaryBadge = `<span class="badge badge-teal">${dict.badgeMyBooking}</span>`;
-      metaLine = dict.lenderLine(b.lenderApt);
-    } else if (isLender) {
-      primaryBadge = `<span class="badge badge-amber">${dict.badgeLentOut}</span>`;
-      metaLine = dict.borrowerLine(b.borrowerApt);
+  document.getElementById('neighborRequestsHeading').textContent = dict.neighborRequestsHeading(neighborReqs.length);
+  const neighborList = document.getElementById('neighborRequestsList');
+  if (neighborReqs.length === 0) {
+    neighborList.innerHTML = `<div class="empty-card"><span>${dict.emptyNeighborRequests}</span></div>`;
+  } else {
+    neighborList.innerHTML = '';
+    for (const req of neighborReqs) {
+      neighborList.appendChild(buildRequestCard(req));
     }
-  } else if (isBorrower) {
-    primaryBadge = `<span class="badge badge-teal">${dict.badgeMyBooking}</span>`;
-  } else if (isLender) {
-    primaryBadge = `<span class="badge badge-amber">${dict.badgeLentOut}</span>`;
   }
 
-  const actionsHtml =
-    isLender || isBorrower
-      ? `
-        <div class="item-actions">
-          ${isLender ? `<button type="button" class="btn btn-danger-outline btn-sm" data-act="reclaim">${dict.reclaimBtn}</button>` : ''}
-          ${isBorrower ? `<button type="button" class="btn btn-secondary btn-sm" data-act="release">${dict.releaseBtn}</button>` : ''}
-        </div>
-      `
-      : '';
-
-  card.innerHTML = `
-    <div class="item-card-top">
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        ${primaryBadge}
-        ${todayBadge}
-      </div>
-      <span class="timeline-time-pill">${range}</span>
-    </div>
-    <h3 class="item-title">${dict.spotLabel(b.spotLabel)}</h3>
-    <p class="item-meta">${metaLine}</p>
-    ${b.note ? `<div class="item-note">${escapeHtml(b.note)}</div>` : ''}
-    ${actionsHtml}
-  `;
-
-  card.querySelector('[data-act="reclaim"]')?.addEventListener('click', () => handleReclaimBooking(b));
-  card.querySelector('[data-act="release"]')?.addEventListener('click', () => handleReleaseBooking(b));
-  return card;
+  document.getElementById('myRequestsHeading').textContent = dict.myRequestsHeading(myReqs.length);
+  const myList = document.getElementById('myOpenRequestsList');
+  if (myReqs.length === 0) {
+    myList.innerHTML = `<div class="empty-card"><span>${dict.emptyMyRequests}</span></div>`;
+  } else {
+    myList.innerHTML = '';
+    for (const req of myReqs) {
+      myList.appendChild(buildRequestCard(req));
+    }
+  }
 }
 
 function buildRequestCard(req) {
@@ -922,196 +1251,131 @@ function buildRequestCard(req) {
   const isMine = req.requesterApt === state.apt;
   const link = `${getBaseShareUrl()}/r/${req.id}`;
   const waMsg = dict.waRequestMsg(range, link, req.note);
-  const mySpotId = getMyDefaultSpot();
-  const mySpotLabel = getSpotLabel(mySpotId);
+
+  const ownedSpots = getMyOwnedSpots();
+  const defaultSpot = getMyDefaultSpot();
+  let chosenSpotId = ownedSpots.some((s) => s.id === defaultSpot) ? defaultSpot : (ownedSpots[0]?.id || defaultSpot);
+  const selectId = `offerSpotSel-${req.id}`;
 
   card.innerHTML = `
     <div class="item-card-top">
-      <span class="badge badge-amber">${dict.badgeOpenRequest}</span>
-      <span class="timeline-time-pill">${range}</span>
+      <span class="badge badge-amber">${ICONS.clock} ${isMine ? dict.badgeWaiting : dict.badgeOpenRequest}</span>
+      ${isToday(req.startMs) ? `<span class="badge badge-free">${dict.badgeToday}</span>` : ''}
     </div>
-    <h3 class="item-title">${dict.requestedBy(req.requesterApt)}</h3>
+    <h3 class="item-title">${range}</h3>
+    ${isMine ? '' : `<p class="item-meta">${dict.requestedBy(req.requesterApt)}</p>`}
     ${req.note ? `<div class="item-note">${escapeHtml(req.note)}</div>` : ''}
+    ${
+      !isMine && ownedSpots.length > 1
+        ? `
+          <div class="field">
+            <label for="${selectId}">${dict.spotToOfferLabel}</label>
+            <select id="${selectId}"></select>
+          </div>
+        `
+        : ''
+    }
     <div class="item-actions">
       ${
         isMine
           ? `
-            <button type="button" class="btn btn-whatsapp btn-sm" data-act="share">${dict.shareWaBtn}</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-act="copy">${dict.copyMsgBtn}</button>
-            <button type="button" class="btn btn-danger-outline btn-sm" data-act="cancel">${dict.cancelRequestBtn}</button>
+            <button type="button" class="btn btn-whatsapp" data-act="share">${dict.shareWaBtn}</button>
+            <button type="button" class="btn btn-secondary" data-act="copy">${dict.copyMsgBtn}</button>
+            <button type="button" class="btn btn-danger-outline" data-act="cancel">${dict.cancelRequestBtn}</button>
           `
           : `
-            <button type="button" class="btn btn-primary btn-sm" data-act="offer">${dict.offerMySpotBtn(mySpotLabel)}</button>
+            <button type="button" class="btn btn-primary btn-lg btn-full" data-act="offer">${dict.offerMySpotBtn(getSpotLabel(chosenSpotId))}</button>
           `
       }
     </div>
   `;
 
-  card.querySelector('[data-act="share"]')?.addEventListener('click', () => openWhatsApp(waMsg));
-  card.querySelector('[data-act="copy"]')?.addEventListener('click', () => copyText(waMsg));
-  card.querySelector('[data-act="cancel"]')?.addEventListener('click', () => handleCancelRequest(req.id));
-  card.querySelector('[data-act="offer"]')?.addEventListener('click', () => handleOfferSpot(req, mySpotId));
+  if (isMine) {
+    card.querySelector('[data-act="share"]')?.addEventListener('click', () => openWhatsApp(waMsg));
+    card.querySelector('[data-act="copy"]')?.addEventListener('click', () => copyText(waMsg));
+    card.querySelector('[data-act="cancel"]')?.addEventListener('click', () => confirmCancelRequest(req));
+  } else {
+    const sel = card.querySelector(`#${selectId}`);
+    const offerBtn = card.querySelector('[data-act="offer"]');
+    if (sel) {
+      populateSpotSelect(sel, ownedSpots, chosenSpotId);
+      sel.addEventListener('change', () => {
+        chosenSpotId = sel.value;
+        offerBtn.textContent = dict.offerMySpotBtn(getSpotLabel(chosenSpotId));
+      });
+    }
+    offerBtn.addEventListener('click', () => confirmOfferSpot(req, chosenSpotId));
+  }
   return card;
 }
 
-function buildWindowCard(w) {
-  const dict = t();
-  const card = document.createElement('article');
-  card.className = 'item-card item-card-window';
-  const range = formatRange(w.startMs, w.endMs, state.lang);
-  const remaining = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
-  const booked = Array.isArray(w.bookedSegments) ? w.bookedSegments : [];
-  const isPartial = booked.length > 0;
-
-  const segmentsHtml = isPartial
-    ? `
-      <div class="segment-section">
-        <div class="segment-label">${dict.remainingFreeLabel}</div>
-        <div class="segment-list">
-          ${remaining.map((seg) => `<span class="segment-chip segment-chip-free">${formatRange(seg.startMs, seg.endMs, state.lang)}</span>`).join('')}
-        </div>
-      </div>
-    `
-    : '';
-
-  card.innerHTML = `
-    <div class="item-card-top">
-      <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-        <span class="badge badge-green">${dict.badgeOpenSpot}</span>
-        ${isPartial ? `<span class="badge badge-amber">${dict.badgePartiallyBooked}</span>` : ''}
-      </div>
-      <span class="timeline-time-pill">${range}</span>
-    </div>
-    <h3 class="item-title">${dict.spotLabel(w.spotLabel)}</h3>
-    <p class="item-meta">${dict.aptPrefix} ${w.ownerApt}</p>
-    ${segmentsHtml}
-    ${w.note ? `<div class="item-note">${escapeHtml(w.note)}</div>` : ''}
-    <div class="item-actions">
-      ${
-        w.ownerApt === state.apt
-          ? `<button type="button" class="btn btn-danger-outline btn-sm" data-act="close">${dict.closeWindowBtn}</button>`
-          : `<button type="button" class="btn btn-primary btn-sm" data-act="inspect">${dict.reserveSpotBtn(w.spotLabel)}</button>`
-      }
-    </div>
-  `;
-
-  card.querySelector('[data-act="close"]')?.addEventListener('click', () => handleCloseAvailability(w.id));
-  card.querySelector('[data-act="inspect"]')?.addEventListener('click', () => {
-    state.selectedSpotId = w.spotId;
-    renderMapAndStats();
-    renderSpotDetail();
-    openReserveModal(w.spotId, w);
-  });
-  return card;
-}
-
-function renderMyBookingsTab() {
+/* ===========================
+   TAB 3: Varaukset / Bookings
+   =========================== */
+function renderBookingsTab() {
   const dict = t();
 
-  // 1. My confirmed bookings (spots I booked + spots I lent out), sorted by start time
+  // 1. User's own upcoming bookings & lent spots
   const myBookings = state.confirmedBookings
     .filter((b) => b.borrowerApt === state.apt || b.lenderApt === state.apt)
     .slice()
     .sort((a, b) => a.startMs - b.startMs);
 
-  document.getElementById('myBookingsHeading').textContent = dict.myBookingsHeading(myBookings.length);
-  const myBookList = document.getElementById('myBookingsList');
-  if (myBookings.length === 0) {
-    myBookList.innerHTML = `
-      <div class="empty-card empty-card-cta">
-        <span>${dict.emptyMyBookings}</span>
-        <button type="button" class="btn btn-primary btn-sm" id="emptyMyBookBtn">${dict.btnRequestSpot}</button>
-      </div>
-    `;
-    myBookList.querySelector('#emptyMyBookBtn')?.addEventListener('click', openRequestModal);
-  } else {
-    myBookList.innerHTML = '';
-    for (const b of myBookings) {
-      myBookList.appendChild(buildBookingCard(b, { showRoleBadge: true }));
-    }
+  const myGroup = document.getElementById('myUpcomingBookingsGroup');
+  myGroup.classList.toggle('hidden', myBookings.length === 0);
+  document.getElementById('myUpcomingHeading').textContent = dict.myUpcomingHeading(myBookings.length);
+  const myList = document.getElementById('myUpcomingBookingsList');
+  myList.innerHTML = '';
+  for (const b of myBookings) {
+    myList.appendChild(buildBookingCard(b, { showRoleBadge: true }));
   }
 
-  // 2. My open requests (shown only when there are active requests)
-  const myRequests = state.openRequests
-    .filter((r) => r.requesterApt === state.apt)
-    .slice()
-    .sort((a, b) => a.startMs - b.startMs);
-
-  const myReqGroup = document.getElementById('myRequestsGroup');
-  myReqGroup.classList.toggle('hidden', myRequests.length === 0);
-  document.getElementById('myRequestsHeading').textContent = dict.myRequestsHeading(myRequests.length);
-  const myReqList = document.getElementById('myRequestsList');
-  myReqList.innerHTML = '';
-  for (const req of myRequests) {
-    myReqList.appendChild(buildRequestCard(req));
-  }
-
-  // 3. My opened free spots
-  const myWindows = getVisibleWindows()
-    .filter((w) => w.ownerApt === state.apt)
-    .slice()
-    .sort((a, b) => getWindowSortStart(a) - getWindowSortStart(b));
-
-  document.getElementById('myWindowsHeading').textContent = dict.myWindowsHeading(myWindows.length);
-  const myWinList = document.getElementById('myWindowsList');
-  if (myWindows.length === 0) {
-    myWinList.innerHTML = `<div class="empty-card">${dict.emptyMyWindows}</div>`;
-  } else {
-    myWinList.innerHTML = '';
-    for (const w of myWindows) {
-      myWinList.appendChild(buildWindowCard(w));
-    }
-  }
-}
-
-function renderAllActivityTab() {
-  const dict = t();
+  // 2. Community schedule (Bookings + Open Free Windows)
   const visibleWindows = getVisibleWindows();
   const bookingsCount = state.confirmedBookings.length;
   const windowsCount = visibleWindows.length;
-  const requestsCount = state.openRequests.length;
-  const allCount = bookingsCount + windowsCount + requestsCount;
+  const allCount = bookingsCount + windowsCount;
 
-  // Update filter chip labels & active styles
-  document.getElementById('allFilterAll').textContent = dict.allFilterAll(allCount);
-  document.getElementById('allFilterBookings').textContent = dict.allFilterBookings(bookingsCount);
-  document.getElementById('allFilterWindows').textContent = dict.allFilterWindows(windowsCount);
-  document.getElementById('allFilterRequests').textContent = dict.allFilterRequests(requestsCount);
-  document.querySelectorAll('#allFilterChips .chip').forEach((btn) => {
-    btn.classList.toggle('active', btn.dataset.allFilter === state.allFilter);
+  document.getElementById('schedFilterAll').textContent = dict.filterAll(allCount);
+  document.getElementById('schedFilterBookings').textContent = dict.filterReserved(bookingsCount);
+  document.getElementById('schedFilterWindows').textContent = dict.filterOpenSpots(windowsCount);
+
+  document.querySelectorAll('#scheduleFilterChips .chip').forEach((btn) => {
+    const active = btn.dataset.scheduleFilter === state.scheduleFilter;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
   });
 
-  // Build unified chronological items list
   const items = [];
-  if (state.allFilter === 'all' || state.allFilter === 'bookings') {
+  if (state.scheduleFilter === 'all' || state.scheduleFilter === 'bookings') {
     for (const b of state.confirmedBookings) {
       items.push({ kind: 'booking', sortStartMs: b.startMs, sortEndMs: b.endMs, data: b });
     }
   }
-  if (state.allFilter === 'all' || state.allFilter === 'windows') {
+  if (state.scheduleFilter === 'all' || state.scheduleFilter === 'windows') {
     for (const w of visibleWindows) {
       items.push({ kind: 'window', sortStartMs: getWindowSortStart(w), sortEndMs: w.endMs, data: w });
-    }
-  }
-  if (state.allFilter === 'all' || state.allFilter === 'requests') {
-    for (const r of state.openRequests) {
-      items.push({ kind: 'request', sortStartMs: r.startMs, sortEndMs: r.endMs, data: r });
     }
   }
 
   items.sort((a, b) => a.sortStartMs - b.sortStartMs || a.sortEndMs - b.sortEndMs);
 
-  const container = document.getElementById('allTimelineList');
+  const container = document.getElementById('communityScheduleList');
   if (items.length === 0) {
-    let emptyText = dict.emptyTimelineAll;
-    if (state.allFilter === 'bookings') emptyText = dict.emptyTimelineBookings;
-    else if (state.allFilter === 'windows') emptyText = dict.emptyTimelineWindows;
-    else if (state.allFilter === 'requests') emptyText = dict.emptyTimelineRequests;
-    container.innerHTML = `<div class="empty-card">${emptyText}</div>`;
+    let emptyText = dict.emptyScheduleAll;
+    if (state.scheduleFilter === 'bookings') emptyText = dict.emptyScheduleReserved;
+    else if (state.scheduleFilter === 'windows') emptyText = dict.emptyScheduleOpen;
+
+    container.innerHTML = `
+      <div class="empty-card">
+        <span>${emptyText}</span>
+        <button type="button" class="btn btn-primary" id="emptySchedBookBtn">${dict.goBookBtn}</button>
+      </div>
+    `;
+    document.getElementById('emptySchedBookBtn').addEventListener('click', () => setActiveTab('book'));
     return;
   }
 
-  // Group chronologically by calendar day
   container.innerHTML = '';
   const groups = new Map();
   for (const item of items) {
@@ -1135,12 +1399,286 @@ function renderAllActivityTab() {
     list.className = 'card-list';
     for (const item of group.items) {
       if (item.kind === 'booking') list.appendChild(buildBookingCard(item.data));
-      else if (item.kind === 'window') list.appendChild(buildWindowCard(item.data));
-      else list.appendChild(buildRequestCard(item.data));
+      else list.appendChild(buildWindowCard(item.data));
     }
     section.appendChild(list);
     container.appendChild(section);
   }
+}
+
+function buildBookingCard(b, { showRoleBadge = false } = {}) {
+  const dict = t();
+  const card = document.createElement('article');
+  const isBorrower = b.borrowerApt === state.apt;
+  const isLender = b.lenderApt === state.apt;
+  card.className = `item-card ${isBorrower || isLender ? 'item-card-mine' : 'item-card-booking'}`;
+
+  const range = formatRange(b.startMs, b.endMs, state.lang);
+  const todayBadge = isToday(b.startMs) ? `<span class="badge badge-free">${dict.badgeToday}</span>` : '';
+
+  let primaryBadge = `<span class="badge badge-taken">${ICONS.car} ${dict.badgeTaken}</span>`;
+  let metaLine = `${dict.aptPrefix} ${b.lenderApt} → ${dict.aptPrefix} ${b.borrowerApt}`;
+
+  if (isBorrower) {
+    primaryBadge = `<span class="badge badge-teal">${ICONS.check} ${dict.badgeMyBooking}</span>`;
+    if (showRoleBadge) metaLine = dict.lenderLine(b.lenderApt);
+  } else if (isLender) {
+    primaryBadge = `<span class="badge badge-amber">${ICONS.arrowOut} ${dict.badgeLentOut}</span>`;
+    if (showRoleBadge) metaLine = dict.borrowerLine(b.borrowerApt);
+  }
+
+  const actionsHtml =
+    isLender || isBorrower
+      ? `
+        <div class="item-actions">
+          ${isLender ? `<button type="button" class="btn btn-danger-outline" data-act="reclaim">${dict.reclaimBtn}</button>` : ''}
+          ${isBorrower ? `<button type="button" class="btn btn-secondary" data-act="cancelBook">${dict.cancelBookingBtn}</button>` : ''}
+        </div>
+      `
+      : '';
+
+  card.innerHTML = `
+    <div class="item-card-top">
+      <div class="badge-row">
+        ${primaryBadge}
+        ${todayBadge}
+      </div>
+      <span class="time-pill">${range}</span>
+    </div>
+    <h3 class="item-title">${dict.spotLabel(b.spotLabel)}</h3>
+    <p class="item-meta">${metaLine}</p>
+    ${b.note ? `<div class="item-note">${escapeHtml(b.note)}</div>` : ''}
+    ${actionsHtml}
+  `;
+
+  card.querySelector('[data-act="reclaim"]')?.addEventListener('click', () => confirmReclaimBooking(b));
+  card.querySelector('[data-act="cancelBook"]')?.addEventListener('click', () => confirmCancelBooking(b));
+  return card;
+}
+
+function buildWindowCard(w) {
+  const dict = t();
+  const card = document.createElement('article');
+  const isMine = w.ownerApt === state.apt;
+  card.className = `item-card ${isMine ? 'item-card-mine' : 'item-card-free'}`;
+
+  const range = formatRange(w.startMs, w.endMs, state.lang);
+  const remaining = Array.isArray(w.remainingSegments) ? w.remainingSegments : [{ startMs: w.startMs, endMs: w.endMs }];
+  const booked = Array.isArray(w.bookedSegments) ? w.bookedSegments : [];
+  const isPartial = booked.length > 0;
+
+  const segmentsHtml = isPartial
+    ? `
+      <div class="segment-section">
+        <div class="segment-label">${dict.remainingFreeLabel}</div>
+        <div class="segment-list">
+          ${remaining.map((seg) => `<span class="segment-chip segment-chip-free">${formatRange(seg.startMs, seg.endMs, state.lang)}</span>`).join('')}
+        </div>
+      </div>
+      <div class="segment-section">
+        <div class="segment-label">${dict.alreadyBookedLabel}</div>
+        <div class="segment-list">
+          ${booked.map((b) => `<span class="segment-chip segment-chip-booked">${formatRange(b.startMs, b.endMs, state.lang)} (${dict.aptPrefix} ${b.borrowerApt})</span>`).join('')}
+        </div>
+      </div>
+    `
+    : '';
+
+  card.innerHTML = `
+    <div class="item-card-top">
+      <div class="badge-row">
+        ${
+          isMine
+            ? `<span class="badge badge-teal">${ICONS.star} ${dict.badgeYourOpenSpot}</span>`
+            : `<span class="badge badge-free">${ICONS.check} ${dict.badgeReadyToBook}</span>`
+        }
+        ${isPartial ? `<span class="badge badge-amber">${dict.badgePartiallyBooked}</span>` : ''}
+      </div>
+      <span class="time-pill">${range}</span>
+    </div>
+    <h3 class="item-title">${dict.spotLabel(w.spotLabel)}</h3>
+    <p class="item-meta">${dict.ownerLine(w.ownerApt)}</p>
+    ${segmentsHtml}
+    ${w.note ? `<div class="item-note">${escapeHtml(w.note)}</div>` : ''}
+    <div class="item-actions">
+      ${
+        isMine
+          ? `<button type="button" class="btn btn-danger-outline" data-act="close">${dict.closeFreeTimeBtn}</button>`
+          : `<button type="button" class="btn btn-primary" data-act="book">${dict.bookSpotBtn(w.spotLabel)}</button>`
+      }
+    </div>
+  `;
+
+  card.querySelector('[data-act="close"]')?.addEventListener('click', () => confirmCloseAvailability(w));
+  card.querySelector('[data-act="book"]')?.addEventListener('click', () => {
+    state.selectedSpotId = w.spotId;
+    openReserveModal(w.spotId, w);
+  });
+  return card;
+}
+
+/* ===========================
+   TAB 4: Oma paikka / My Space
+   =========================== */
+function renderMySpaceTab() {
+  const dict = t();
+  const ownedSpots = getMyOwnedSpots();
+  const myLentBookings = state.confirmedBookings
+    .filter((b) => b.lenderApt === state.apt)
+    .slice()
+    .sort((a, b) => a.startMs - b.startMs);
+  const myWindows = getVisibleWindows()
+    .filter((w) => w.ownerApt === state.apt)
+    .slice()
+    .sort((a, b) => getWindowSortStart(a) - getWindowSortStart(b));
+
+  // Guardrail #2: Derive each owned spot's hero status from actual upcoming lent bookings & open windows,
+  // completely independent of Tab 1's date filter!
+  const spotRowsHtml = ownedSpots
+    .map((spot) => {
+      const spotLoans = myLentBookings.filter((b) => b.spotId === spot.id);
+      const spotWins = myWindows.filter((w) => w.spotId === spot.id);
+
+      let badgeHtml = `<span class="badge badge-closed">${ICONS.lock} ${dict.spaceStatusClosed}</span>`;
+      let subText = spot.zone === 'island' ? dict.spotZoneIsland : dict.spotZoneFront;
+
+      if (spotLoans.length > 0 && spotWins.length > 0) {
+        badgeHtml = `<span class="badge badge-amber">${ICONS.arrowOut} ${dict.spaceStatusOpenAndLent(spotLoans[0].borrowerApt)}</span>`;
+        subText = formatRange(spotLoans[0].startMs, spotLoans[0].endMs, state.lang);
+      } else if (spotLoans.length > 0) {
+        badgeHtml = `<span class="badge badge-amber">${ICONS.arrowOut} ${dict.spaceStatusLent(spotLoans[0].borrowerApt)}</span>`;
+        subText = formatRange(spotLoans[0].startMs, spotLoans[0].endMs, state.lang);
+      } else if (spotWins.length > 0) {
+        badgeHtml = `<span class="badge badge-free">${ICONS.check} ${dict.spaceStatusOpen}</span>`;
+        subText = formatRange(spotWins[0].startMs, spotWins[0].endMs, state.lang);
+      }
+
+      return `
+        <div class="space-spot-row">
+          <div class="space-spot-info">
+            <span class="space-spot-name">${dict.spotLabel(spot.label)}</span>
+            <span class="space-spot-sub">${subText}</span>
+          </div>
+          ${badgeHtml}
+        </div>
+      `;
+    })
+    .join('');
+
+  const hero = document.getElementById('mySpaceHero');
+  hero.innerHTML = `
+    <div>
+      <h1 class="page-h1">${dict.spaceTitle}</h1>
+      <p class="panel-subtitle">${dict.spaceSubtitle(state.apt)}</p>
+    </div>
+    <div class="space-spots-list">${spotRowsHtml}</div>
+    <button type="button" class="btn btn-primary btn-lg btn-full" id="spaceOpenSpotBtn">${dict.openMySpotBtn}</button>
+    <p class="item-meta">${dict.spaceHelperText}</p>
+  `;
+  document.getElementById('spaceOpenSpotBtn').addEventListener('click', () => openAvailabilityModal());
+
+  // Section 1: Lent to neighbors
+  document.getElementById('myLentHeading').textContent = dict.lentOutHeading(myLentBookings.length);
+  const lentList = document.getElementById('myLentList');
+  if (myLentBookings.length === 0) {
+    lentList.innerHTML = `<div class="empty-card"><span>${dict.emptyLentOut}</span></div>`;
+  } else {
+    lentList.innerHTML = '';
+    for (const b of myLentBookings) {
+      lentList.appendChild(buildBookingCard(b, { showRoleBadge: true }));
+    }
+  }
+
+  // Section 2: Your open free times
+  document.getElementById('myOpenWindowsHeading').textContent = dict.myOpenWindowsHeading(myWindows.length);
+  const winList = document.getElementById('myOpenWindowsList');
+  if (myWindows.length === 0) {
+    winList.innerHTML = `<div class="empty-card"><span>${dict.emptyMyOpenWindows}</span></div>`;
+  } else {
+    winList.innerHTML = '';
+    for (const w of myWindows) {
+      winList.appendChild(buildWindowCard(w));
+    }
+  }
+
+  // Section 3: Apartment & default spot settings card
+  const defaultSpotLabel = getSpotLabel(getMyDefaultSpot());
+  const settingsCard = document.getElementById('mySpaceSettingsCard');
+  settingsCard.innerHTML = `
+    <div>
+      <h2 class="item-title">${dict.settingsCardTitle}</h2>
+      <p class="item-meta">${dict.settingsCardDesc(state.apt, defaultSpotLabel)}</p>
+    </div>
+    <button type="button" class="btn btn-secondary" id="spaceChangeSettingsBtn">${dict.changeAptOrSpotBtn}</button>
+  `;
+  document.getElementById('spaceChangeSettingsBtn').addEventListener('click', openSettingsModal);
+}
+
+/* ===========================
+   Modals & Confirmation Matrix
+   =========================== */
+function openModal(title, bodyHtml) {
+  const dict = t();
+  if (!state.lastModalTrigger) {
+    state.lastModalTrigger = document.activeElement;
+  }
+  const backdrop = document.getElementById('modalBackdrop');
+  const card = document.getElementById('modalCard');
+  card.innerHTML = `
+    <div class="modal-head">
+      <h2 class="modal-title" id="activeModalTitle">${title}</h2>
+      <button type="button" class="modal-close" data-modal-close aria-label="${dict.closeAria}">×</button>
+    </div>
+    <div class="modal-body">${bodyHtml}</div>
+  `;
+  backdrop.setAttribute('aria-labelledby', 'activeModalTitle');
+  backdrop.classList.remove('hidden');
+  document.body.style.overflow = 'hidden';
+
+  card.querySelectorAll('[data-modal-close]').forEach((btn) => {
+    btn.addEventListener('click', closeModal);
+  });
+
+  // Move focus into dialog safely
+  const firstInput = card.querySelector('input:not([type="hidden"]), select, textarea, button:not(.modal-close)');
+  if (firstInput) firstInput.focus();
+  else card.focus();
+}
+
+function closeModal() {
+  const backdrop = document.getElementById('modalBackdrop');
+  if (backdrop.classList.contains('hidden')) return;
+  backdrop.classList.add('hidden');
+  document.getElementById('modalCard').innerHTML = '';
+  if (!state.fsMapOpen && document.getElementById('spotSheetBackdrop').classList.contains('hidden')) {
+    document.body.style.overflow = '';
+  }
+  const trigger = state.lastModalTrigger;
+  state.lastModalTrigger = null;
+  if (trigger && typeof trigger.focus === 'function' && document.contains(trigger)) {
+    trigger.focus();
+  }
+}
+
+function openConfirmModal({ title, body, confirmLabel, cancelLabel, isDanger = false, onConfirm }) {
+  openModal(
+    title,
+    `
+      <div class="stack-md">
+        <p class="item-meta" style="color:var(--text);font-size:16px;">${body}</p>
+        <div class="confirm-actions">
+          <button type="button" class="btn ${isDanger ? 'btn-danger-solid' : 'btn-primary'} btn-lg btn-full" id="confirmYesBtn">${confirmLabel}</button>
+          <button type="button" class="btn btn-secondary btn-lg btn-full" data-modal-close>${cancelLabel}</button>
+        </div>
+      </div>
+    `
+  );
+
+  document.getElementById('confirmYesBtn').addEventListener('click', async () => {
+    const btn = document.getElementById('confirmYesBtn');
+    btn.disabled = true;
+    await onConfirm();
+  });
 }
 
 /* Helper: count other neighbors' open free spots that fully cover [startMs, endMs) */
@@ -1157,78 +1695,120 @@ function countAutoAssignableSpots(startMs, endMs) {
   return spotIds.size;
 }
 
-/* Modal Helpers */
-function openModal(html) {
-  const backdrop = document.getElementById('modalBackdrop');
-  const card = document.getElementById('modalCard');
-  card.innerHTML = html;
-  backdrop.classList.remove('hidden');
-  card.querySelectorAll('[data-modal-close]').forEach((btn) => {
-    btn.addEventListener('click', closeModal);
-  });
-}
+/* Wire same-day-simple + multi-day checkbox toggle inside modals */
+function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayCheckbox, startTimeEl, endTimeEl, onChange }) {
+  const syncEndDateVisibility = () => {
+    const isMulti = multiDayCheckbox.checked;
+    endDateWrap.classList.toggle('hidden', !isMulti);
+    if (!isMulti) {
+      endDateEl.value = startDateEl.value;
+    } else if (endDateEl.value < startDateEl.value) {
+      endDateEl.value = startDateEl.value;
+    }
+    if (onChange) onChange();
+  };
 
-function closeModal() {
-  document.getElementById('modalBackdrop').classList.add('hidden');
-  document.getElementById('modalCard').innerHTML = '';
+  multiDayCheckbox.addEventListener('change', syncEndDateVisibility);
+
+  startDateEl.addEventListener('change', () => {
+    if (!multiDayCheckbox.checked || endDateEl.value < startDateEl.value) {
+      endDateEl.value = startDateEl.value;
+    }
+    if (onChange) onChange();
+  });
+
+  startTimeEl.addEventListener('change', () => {
+    const sameDay = !multiDayCheckbox.checked || startDateEl.value === endDateEl.value;
+    if (sameDay && TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
+      endTimeEl.value = nextSlotAfter(startTimeEl.value, 2);
+    }
+    if (onChange) onChange();
+  });
+
+  endDateEl.addEventListener('change', () => {
+    if (onChange) onChange();
+  });
+  endTimeEl.addEventListener('change', () => {
+    if (onChange) onChange();
+  });
+
+  syncEndDateVisibility();
 }
 
 function openRequestModal() {
   const dict = t();
   const s = new Date(state.queryStartMs);
   const e = new Date(state.queryEndMs);
+  const initMulti = toDateInputValue(s) !== toDateInputValue(e);
 
-  openModal(`
-    <div class="modal-head">
-      <h2 class="modal-title">${dict.modalRequestTitle}</h2>
-      <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-    </div>
-    <form id="requestForm" class="stack-md">
-      <div class="field-row-2 field-row-date-time">
+  openModal(
+    dict.modalRequestTitle,
+    `
+      <form id="requestForm" class="stack-md">
+        <div class="quick-chips" id="reqQuickChips">
+          <button type="button" class="chip" data-req-preset="today">${dict.chipToday}</button>
+          <button type="button" class="chip" data-req-preset="tomorrow">${dict.chipTomorrow}</button>
+          <button type="button" class="chip" data-req-preset="weekend">${dict.chipWeekend}</button>
+        </div>
+
         <div class="field">
           <label for="reqDate">${dict.fieldDate}</label>
           <input type="date" id="reqDate" value="${toDateInputValue(s)}" required />
         </div>
-        <div class="field">
-          <label for="reqStart">${dict.fieldStart}</label>
-          <select id="reqStart" required></select>
+
+        <div class="field-row-2">
+          <div class="field">
+            <label for="reqStart">${dict.fieldStart}</label>
+            <select id="reqStart" required></select>
+          </div>
+          <div class="field">
+            <label for="reqEnd">${dict.fieldEnd}</label>
+            <select id="reqEnd" required></select>
+          </div>
         </div>
-      </div>
-      <div class="field-row-2 field-row-date-time">
-        <div class="field">
+
+        <label class="checkbox-row" for="reqMultiDay">
+          <input type="checkbox" id="reqMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.multiDayToggle}</span>
+        </label>
+
+        <div class="field ${initMulti ? '' : 'hidden'}" id="reqEndDateWrap">
           <label for="reqEndDate">${dict.fieldEndDate}</label>
           <input type="date" id="reqEndDate" value="${toDateInputValue(e)}" required />
         </div>
+
         <div class="field">
-          <label for="reqEnd">${dict.fieldEnd}</label>
-          <select id="reqEnd" required></select>
+          <label for="reqNote">${dict.fieldNote}</label>
+          <input type="text" id="reqNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
         </div>
-      </div>
-      <div class="field">
-        <label for="reqNote">${dict.fieldNote}</label>
-        <input type="text" id="reqNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
-      </div>
-      <div class="auto-assign-banner hidden" id="reqAutoAssignBanner"></div>
-      <div class="wa-preview" id="reqWaPreviewWrap">
-        <div class="wa-preview-label">${dict.waPreviewLabel}</div>
-        <div class="wa-preview-text" id="reqWaPreview"></div>
-      </div>
-      <p class="form-error hidden" id="reqFormErr"></p>
-      <button type="submit" class="btn btn-whatsapp btn-full" id="reqPrimaryBtn">${dict.postAndShareWa}</button>
-      <button type="button" class="btn btn-secondary btn-full" id="reqPostOnlyBtn">${dict.postOnlyBtn}</button>
-    </form>
-  `);
+
+        <div class="auto-assign-banner hidden" id="reqAutoAssignBanner"></div>
+
+        <div class="wa-preview" id="reqWaPreviewWrap">
+          <div class="wa-preview-label">${dict.waPreviewLabel}</div>
+          <div class="wa-preview-text" id="reqWaPreview"></div>
+        </div>
+
+        <p class="form-error hidden" id="reqFormErr" role="alert"></p>
+        <button type="submit" class="btn btn-whatsapp btn-lg btn-full" id="reqPrimaryBtn">${dict.postAndShareWa}</button>
+        <button type="button" class="btn btn-secondary btn-full" id="reqPostOnlyBtn">${dict.postOnlyBtn}</button>
+      </form>
+    `
+  );
 
   const reqDateEl = document.getElementById('reqDate');
   const reqEndDateEl = document.getElementById('reqEndDate');
+  const reqEndDateWrap = document.getElementById('reqEndDateWrap');
+  const reqMultiDay = document.getElementById('reqMultiDay');
   const reqStartEl = document.getElementById('reqStart');
   const reqEndEl = document.getElementById('reqEnd');
   populateTimeSelect(reqStartEl, toTimeInputValue(s));
   populateTimeSelect(reqEndEl, toTimeInputValue(e));
 
   const updatePreview = () => {
+    const effEndDate = reqMultiDay.checked ? reqEndDateEl.value : reqDateEl.value;
     const startMs = parseLocalDateTime(reqDateEl.value, reqStartEl.value);
-    const endMs = parseLocalDateTime(reqEndDateEl.value, reqEndEl.value);
+    const endMs = parseLocalDateTime(effEndDate, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
     const previewEl = document.getElementById('reqWaPreview');
     const previewWrap = document.getElementById('reqWaPreviewWrap');
@@ -1243,13 +1823,13 @@ function openRequestModal() {
         autoBanner.classList.remove('hidden');
         previewWrap.classList.add('hidden');
         postOnlyBtn.classList.add('hidden');
-        primaryBtn.className = 'btn btn-primary btn-full';
+        primaryBtn.className = 'btn btn-primary btn-lg btn-full';
         primaryBtn.textContent = dict.autoAssignBtn;
       } else {
         autoBanner.classList.add('hidden');
         previewWrap.classList.remove('hidden');
         postOnlyBtn.classList.remove('hidden');
-        primaryBtn.className = 'btn btn-whatsapp btn-full';
+        primaryBtn.className = 'btn btn-whatsapp btn-lg btn-full';
         primaryBtn.textContent = dict.postAndShareWa;
         previewEl.textContent = dict.waRequestMsg(
           formatRange(startMs, endMs, state.lang),
@@ -1264,28 +1844,41 @@ function openRequestModal() {
     }
   };
 
-  reqDateEl.addEventListener('change', () => {
-    if (reqEndDateEl.value < reqDateEl.value) {
-      reqEndDateEl.value = reqDateEl.value;
-    }
-    updatePreview();
+  wireMultiDayDateInputs({
+    startDateEl: reqDateEl,
+    endDateWrap: reqEndDateWrap,
+    endDateEl: reqEndDateEl,
+    multiDayCheckbox: reqMultiDay,
+    startTimeEl: reqStartEl,
+    endTimeEl: reqEndEl,
+    onChange: updatePreview,
   });
-  reqStartEl.addEventListener('change', () => {
-    if (reqDateEl.value === reqEndDateEl.value && TIME_SLOTS.indexOf(reqStartEl.value) >= TIME_SLOTS.indexOf(reqEndEl.value)) {
-      reqEndEl.value = nextSlotAfter(reqStartEl.value, 2);
-    }
-    updatePreview();
+
+  document.querySelectorAll('#reqQuickChips [data-req-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.reqPreset;
+      const { start, end } = getPresetRange(preset, preset === 'weekend');
+      reqDateEl.value = toDateInputValue(start);
+      reqEndDateEl.value = toDateInputValue(end);
+      reqStartEl.value = toTimeInputValue(start);
+      reqEndEl.value = toTimeInputValue(end);
+      const isMulti = toDateInputValue(start) !== toDateInputValue(end);
+      reqMultiDay.checked = isMulti;
+      reqEndDateWrap.classList.toggle('hidden', !isMulti);
+      document.querySelectorAll('#reqQuickChips .chip').forEach((c) => c.classList.toggle('active', c === btn));
+      updatePreview();
+    });
   });
-  reqEndDateEl.addEventListener('change', updatePreview);
-  reqEndEl.addEventListener('change', updatePreview);
+
   document.getElementById('reqNote').addEventListener('input', updatePreview);
   updatePreview();
 
   const submitRequest = async (shareToWa) => {
     const errEl = document.getElementById('reqFormErr');
     errEl.classList.add('hidden');
+    const effEndDate = reqMultiDay.checked ? reqEndDateEl.value : reqDateEl.value;
     const startMs = parseLocalDateTime(reqDateEl.value, reqStartEl.value);
-    const endMs = parseLocalDateTime(reqEndDateEl.value, reqEndEl.value);
+    const endMs = parseLocalDateTime(effEndDate, reqEndEl.value);
     const note = document.getElementById('reqNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -1305,18 +1898,17 @@ function openRequestModal() {
         state.selectedSpotId = b.spotId;
         closeModal();
         await refreshAll();
-        openModal(`
-          <div class="modal-head">
-            <h2 class="modal-title">${dict.modalAutoAssignedTitle}</h2>
-            <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-          </div>
-          <div class="stack-md">
-            <p class="item-meta" style="font-size:14.5px;color:#0f172a;">
-              ${dict.autoAssignedBody(b.spotLabel, `${dict.aptPrefix} ${b.lenderApt}`, formatRange(b.startMs, b.endMs, state.lang))}
-            </p>
-            <button type="button" class="btn btn-primary btn-full" data-modal-close>OK</button>
-          </div>
-        `);
+        openModal(
+          dict.modalAutoAssignedTitle,
+          `
+            <div class="stack-md">
+              <p class="item-meta" style="color:var(--text);font-size:16px;">
+                ${dict.autoAssignedBody(b.spotLabel, `${dict.aptPrefix} ${b.lenderApt}`, formatRange(b.startMs, b.endMs, state.lang))}
+              </p>
+              <button type="button" class="btn btn-primary btn-lg btn-full" data-modal-close>${dict.doneBtn}</button>
+            </div>
+          `
+        );
         return;
       }
 
@@ -1347,6 +1939,7 @@ function openAvailabilityModal(preselectedSpotId = null) {
   const dict = t();
   const s = new Date(state.queryStartMs);
   const e = new Date(state.queryEndMs);
+  const initMulti = toDateInputValue(s) !== toDateInputValue(e);
   const ownedSpots = getMyOwnedSpots();
   const defaultSpot =
     preselectedSpotId && ownedSpots.some((sp) => sp.id === preselectedSpotId)
@@ -1355,63 +1948,91 @@ function openAvailabilityModal(preselectedSpotId = null) {
         ? getMyDefaultSpot()
         : ownedSpots[0]?.id || getMyDefaultSpot();
 
-  openModal(`
-    <div class="modal-head">
-      <h2 class="modal-title">${dict.modalAvailTitle}</h2>
-      <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-    </div>
-    <form id="availForm" class="stack-md">
-      <div class="field">
-        <label for="availSpot">${dict.fieldSpot}</label>
-        <select id="availSpot" required></select>
-      </div>
-      <div class="field-row-2 field-row-date-time">
+  openModal(
+    dict.modalAvailTitle,
+    `
+      <form id="availForm" class="stack-md">
+        <div class="field">
+          <label for="availSpot">${dict.fieldSpot}</label>
+          <select id="availSpot" required></select>
+        </div>
+
+        <div class="quick-chips" id="availQuickChips">
+          <button type="button" class="chip" data-avail-preset="today">${dict.chipToday}</button>
+          <button type="button" class="chip" data-avail-preset="tomorrow">${dict.chipTomorrow}</button>
+          <button type="button" class="chip" data-avail-preset="weekend">${dict.chipWeekend}</button>
+        </div>
+
         <div class="field">
           <label for="availStartDate">${dict.fieldDate}</label>
           <input type="date" id="availStartDate" value="${toDateInputValue(s)}" required />
         </div>
-        <div class="field">
-          <label for="availStartTime">${dict.fieldStart}</label>
-          <select id="availStartTime" required></select>
+
+        <div class="field-row-2">
+          <div class="field">
+            <label for="availStartTime">${dict.fieldStart}</label>
+            <select id="availStartTime" required></select>
+          </div>
+          <div class="field">
+            <label for="availEndTime">${dict.fieldEnd}</label>
+            <select id="availEndTime" required></select>
+          </div>
         </div>
-      </div>
-      <div class="field-row-2 field-row-date-time">
-        <div class="field">
+
+        <label class="checkbox-row" for="availMultiDay">
+          <input type="checkbox" id="availMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.multiDayToggle}</span>
+        </label>
+
+        <div class="field ${initMulti ? '' : 'hidden'}" id="availEndDateWrap">
           <label for="availEndDate">${dict.fieldEndDate}</label>
           <input type="date" id="availEndDate" value="${toDateInputValue(e)}" required />
         </div>
+
         <div class="field">
-          <label for="availEndTime">${dict.fieldEnd}</label>
-          <select id="availEndTime" required></select>
+          <label for="availNote">${dict.fieldNote}</label>
+          <input type="text" id="availNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
         </div>
-      </div>
-      <div class="field">
-        <label for="availNote">${dict.fieldNote}</label>
-        <input type="text" id="availNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
-      </div>
-      <p class="field-hint">${dict.availHint}</p>
-      <p class="form-error hidden" id="availFormErr"></p>
-      <button type="submit" class="btn btn-primary btn-full">${dict.saveOpenWindow}</button>
-    </form>
-  `);
+
+        <p class="field-hint">${dict.availHint}</p>
+        <p class="form-error hidden" id="availFormErr" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-lg btn-full">${dict.saveOpenWindow}</button>
+      </form>
+    `
+  );
 
   populateSpotSelect(document.getElementById('availSpot'), ownedSpots, defaultSpot);
   const startDateEl = document.getElementById('availStartDate');
   const endDateEl = document.getElementById('availEndDate');
+  const endDateWrap = document.getElementById('availEndDateWrap');
+  const multiDay = document.getElementById('availMultiDay');
   const startTimeEl = document.getElementById('availStartTime');
   const endTimeEl = document.getElementById('availEndTime');
   populateTimeSelect(startTimeEl, toTimeInputValue(s));
   populateTimeSelect(endTimeEl, toTimeInputValue(e));
 
-  startDateEl.addEventListener('change', () => {
-    if (endDateEl.value < startDateEl.value) {
-      endDateEl.value = startDateEl.value;
-    }
+  wireMultiDayDateInputs({
+    startDateEl,
+    endDateWrap,
+    endDateEl,
+    multiDayCheckbox: multiDay,
+    startTimeEl,
+    endTimeEl,
   });
-  startTimeEl.addEventListener('change', () => {
-    if (startDateEl.value === endDateEl.value && TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
-      endTimeEl.value = nextSlotAfter(startTimeEl.value, 2);
-    }
+
+  document.querySelectorAll('#availQuickChips [data-avail-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const preset = btn.dataset.availPreset;
+      const { start, end } = getPresetRange(preset, preset === 'weekend');
+      startDateEl.value = toDateInputValue(start);
+      endDateEl.value = toDateInputValue(end);
+      startTimeEl.value = toTimeInputValue(start);
+      endTimeEl.value = toTimeInputValue(end);
+      const isMulti = toDateInputValue(start) !== toDateInputValue(end);
+      multiDay.checked = isMulti;
+      endDateWrap.classList.toggle('hidden', !isMulti);
+      document.querySelectorAll('#availQuickChips .chip').forEach((c) => c.classList.toggle('active', c === btn));
+    });
   });
 
   document.getElementById('availForm').addEventListener('submit', async (evt) => {
@@ -1419,8 +2040,9 @@ function openAvailabilityModal(preselectedSpotId = null) {
     const errEl = document.getElementById('availFormErr');
     errEl.classList.add('hidden');
     const spotId = document.getElementById('availSpot').value;
+    const effEndDate = multiDay.checked ? endDateEl.value : startDateEl.value;
     const startMs = parseLocalDateTime(startDateEl.value, startTimeEl.value);
-    const endMs = parseLocalDateTime(endDateEl.value, endTimeEl.value);
+    const endMs = parseLocalDateTime(effEndDate, endTimeEl.value);
     const note = document.getElementById('availNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -1465,8 +2087,6 @@ function openReserveModal(spotId, availWindow = null) {
       : [{ startMs: state.queryStartMs, endMs: state.queryEndMs }];
   const booked = win?.bookedSegments || [];
 
-  // Default booking range: use current map filter if it fits cleanly inside a free segment;
-  // otherwise default to the first free segment (capped to 4h if multi-day so partial booking is obvious).
   let initStartMs = state.queryStartMs;
   let initEndMs = state.queryEndMs;
   const queryFits = remaining.some((seg) => seg.startMs <= initStartMs && seg.endMs >= initEndMs);
@@ -1478,90 +2098,111 @@ function openReserveModal(spotId, availWindow = null) {
 
   const s = new Date(initStartMs);
   const e = new Date(initEndMs);
+  const initMulti = toDateInputValue(s) !== toDateInputValue(e);
 
   const windowSummaryHtml = win
-    ? `<p class="item-meta" style="font-size:13.5px;font-weight:700;color:#0f172a;">${dict.reserveWindowLabel(`${dict.aptPrefix} ${win.ownerApt}`, formatRange(win.startMs, win.endMs, state.lang))}</p>`
+    ? `<p class="item-meta" style="color:var(--text);font-weight:700;">${dict.reserveWindowLabel(`${dict.aptPrefix} ${win.ownerApt}`, formatRange(win.startMs, win.endMs, state.lang))}</p>`
     : '';
 
-  const freeChipsHtml = remaining.length > 0
-    ? `
-      <div class="segment-section" style="margin-top:0;">
-        <div class="segment-label">${dict.remainingFreeLabel}</div>
-        <div class="segment-list" id="reserveFreeChips">
-          ${remaining
-            .map(
-              (seg, idx) =>
-                `<button type="button" class="segment-chip segment-chip-free" data-seg-idx="${idx}">${formatRange(seg.startMs, seg.endMs, state.lang)}</button>`
-            )
-            .join('')}
+  const freeChipsHtml =
+    remaining.length > 0
+      ? `
+        <div class="segment-section">
+          <div class="segment-label">${dict.pickFreeSlotHeading}</div>
+          <div class="segment-list" id="reserveFreeChips">
+            ${remaining
+              .map(
+                (seg, idx) =>
+                  `<button type="button" class="segment-chip segment-chip-free segment-chip-btn" data-seg-idx="${idx}">${formatRange(seg.startMs, seg.endMs, state.lang)}</button>`
+              )
+              .join('')}
+          </div>
         </div>
-      </div>
-    `
-    : '';
+      `
+      : '';
 
-  const bookedChipsHtml = booked.length > 0
-    ? `
-      <div class="segment-section" style="margin-top:0;">
-        <div class="segment-label">${dict.alreadyBookedLabel}</div>
-        <div class="segment-list">
-          ${booked
-            .map(
-              (b) =>
-                `<span class="segment-chip segment-chip-booked">${formatRange(b.startMs, b.endMs, state.lang)} (${dict.aptPrefix} ${b.borrowerApt})</span>`
-            )
-            .join('')}
+  const bookedChipsHtml =
+    booked.length > 0
+      ? `
+        <div class="segment-section">
+          <div class="segment-label">${dict.alreadyBookedLabel}</div>
+          <div class="segment-list">
+            ${booked
+              .map(
+                (b) =>
+                  `<span class="segment-chip segment-chip-booked">${formatRange(b.startMs, b.endMs, state.lang)} (${dict.aptPrefix} ${b.borrowerApt})</span>`
+              )
+              .join('')}
+          </div>
         </div>
-      </div>
-    `
-    : '';
+      `
+      : '';
 
-  openModal(`
-    <div class="modal-head">
-      <h2 class="modal-title">${dict.modalReserveTitle(label)}</h2>
-      <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-    </div>
-    <form id="reserveForm" class="stack-md">
-      ${windowSummaryHtml}
-      ${freeChipsHtml}
-      ${bookedChipsHtml}
-      <div class="field-row-2 field-row-date-time">
+  openModal(
+    dict.modalReserveTitle(label),
+    `
+      <form id="reserveForm" class="stack-md">
+        ${windowSummaryHtml}
+        ${freeChipsHtml}
+        ${bookedChipsHtml}
+
         <div class="field">
           <label for="resStartDate">${dict.fieldDate}</label>
           <input type="date" id="resStartDate" value="${toDateInputValue(s)}" required />
         </div>
-        <div class="field">
-          <label for="resStartTime">${dict.fieldStart}</label>
-          <select id="resStartTime" required></select>
+
+        <div class="field-row-2">
+          <div class="field">
+            <label for="resStartTime">${dict.fieldStart}</label>
+            <select id="resStartTime" required></select>
+          </div>
+          <div class="field">
+            <label for="resEndTime">${dict.fieldEnd}</label>
+            <select id="resEndTime" required></select>
+          </div>
         </div>
-      </div>
-      <div class="field-row-2 field-row-date-time">
-        <div class="field">
+
+        <label class="checkbox-row" for="resMultiDay">
+          <input type="checkbox" id="resMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.multiDayToggle}</span>
+        </label>
+
+        <div class="field ${initMulti ? '' : 'hidden'}" id="resEndDateWrap">
           <label for="resEndDate">${dict.fieldEndDate}</label>
           <input type="date" id="resEndDate" value="${toDateInputValue(e)}" required />
         </div>
+
+        <p class="field-hint">${dict.reservePartialHint}</p>
+
         <div class="field">
-          <label for="resEndTime">${dict.fieldEnd}</label>
-          <select id="resEndTime" required></select>
+          <label for="reserveNote">${dict.fieldNote}</label>
+          <input type="text" id="reserveNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
         </div>
-      </div>
-      <p class="field-hint" style="margin-top:-6px;">${dict.reservePartialHint}</p>
-      <div class="field">
-        <label for="reserveNote">${dict.fieldNote}</label>
-        <input type="text" id="reserveNote" maxlength="80" placeholder="${dict.notePlaceholder}" />
-      </div>
-      <p class="form-error hidden" id="reserveFormErr"></p>
-      <button type="submit" class="btn btn-primary btn-full">${dict.confirmReserve}</button>
-    </form>
-  `);
+
+        <p class="form-error hidden" id="reserveFormErr" role="alert"></p>
+        <button type="submit" class="btn btn-primary btn-lg btn-full">${dict.confirmReserve}</button>
+      </form>
+    `
+  );
 
   const resStartDateEl = document.getElementById('resStartDate');
   const resEndDateEl = document.getElementById('resEndDate');
+  const resEndDateWrap = document.getElementById('resEndDateWrap');
+  const resMultiDay = document.getElementById('resMultiDay');
   const resStartTimeEl = document.getElementById('resStartTime');
   const resEndTimeEl = document.getElementById('resEndTime');
   populateTimeSelect(resStartTimeEl, toTimeInputValue(s));
   populateTimeSelect(resEndTimeEl, toTimeInputValue(e));
 
-  // Quick-pick chip fills the whole selected free slice into the inputs
+  wireMultiDayDateInputs({
+    startDateEl: resStartDateEl,
+    endDateWrap: resEndDateWrap,
+    endDateEl: resEndDateEl,
+    multiDayCheckbox: resMultiDay,
+    startTimeEl: resStartTimeEl,
+    endTimeEl: resEndTimeEl,
+  });
+
   document.querySelectorAll('#reserveFreeChips [data-seg-idx]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const seg = remaining[Number(btn.dataset.segIdx)];
@@ -1572,26 +2213,19 @@ function openReserveModal(spotId, availWindow = null) {
       resEndDateEl.value = toDateInputValue(segE);
       resStartTimeEl.value = toTimeInputValue(segS);
       resEndTimeEl.value = toTimeInputValue(segE);
+      const isMulti = toDateInputValue(segS) !== toDateInputValue(segE);
+      resMultiDay.checked = isMulti;
+      resEndDateWrap.classList.toggle('hidden', !isMulti);
     });
-  });
-
-  resStartDateEl.addEventListener('change', () => {
-    if (resEndDateEl.value < resStartDateEl.value) {
-      resEndDateEl.value = resStartDateEl.value;
-    }
-  });
-  resStartTimeEl.addEventListener('change', () => {
-    if (resStartDateEl.value === resEndDateEl.value && TIME_SLOTS.indexOf(resStartTimeEl.value) >= TIME_SLOTS.indexOf(resEndTimeEl.value)) {
-      resEndTimeEl.value = nextSlotAfter(resStartTimeEl.value, 2);
-    }
   });
 
   document.getElementById('reserveForm').addEventListener('submit', async (evt) => {
     evt.preventDefault();
     const errEl = document.getElementById('reserveFormErr');
     errEl.classList.add('hidden');
+    const effEndDate = resMultiDay.checked ? resEndDateEl.value : resStartDateEl.value;
     const startMs = parseLocalDateTime(resStartDateEl.value, resStartTimeEl.value);
-    const endMs = parseLocalDateTime(resEndDateEl.value, resEndTimeEl.value);
+    const endMs = parseLocalDateTime(effEndDate, resEndTimeEl.value);
     const note = document.getElementById('reserveNote').value.trim();
 
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
@@ -1630,25 +2264,24 @@ function openReserveModal(spotId, availWindow = null) {
 
 function openSettingsModal() {
   const dict = t();
-  openModal(`
-    <div class="modal-head">
-      <h2 class="modal-title">${dict.modalSettingsTitle}</h2>
-      <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-    </div>
-    <form id="settingsForm" class="stack-md">
-      <div class="field">
-        <label for="settingsApt">${dict.settingsAptLabel}</label>
-        <select id="settingsApt"></select>
-      </div>
-      <div class="field">
-        <label for="settingsSpot">${dict.settingsSpotLabel}</label>
-        <select id="settingsSpot"></select>
-      </div>
-      <button type="submit" class="btn btn-primary btn-full">${dict.settingsSaveBtn}</button>
-      <button type="button" class="btn btn-danger-outline btn-full" id="forgetDeviceBtn">${dict.settingsForgetBtn}</button>
-      <p class="privacy-footnote" style="margin-top:4px;">${dict.settingsPrivacy}</p>
-    </form>
-  `);
+  openModal(
+    dict.modalSettingsTitle,
+    `
+      <form id="settingsForm" class="stack-md">
+        <div class="field">
+          <label for="settingsApt">${dict.settingsAptLabel}</label>
+          <select id="settingsApt"></select>
+        </div>
+        <div class="field">
+          <label for="settingsSpot">${dict.settingsSpotLabel}</label>
+          <select id="settingsSpot"></select>
+        </div>
+        <button type="submit" class="btn btn-primary btn-lg btn-full">${dict.settingsSaveBtn}</button>
+        <button type="button" class="btn btn-danger-outline btn-full" id="forgetDeviceBtn">${dict.settingsForgetBtn}</button>
+        <p class="privacy-footnote" style="margin-top:4px;">${dict.settingsPrivacy}</p>
+      </form>
+    `
+  );
 
   const aptSel = document.getElementById('settingsApt');
   const spotSel = document.getElementById('settingsSpot');
@@ -1657,7 +2290,10 @@ function openSettingsModal() {
 
   aptSel.addEventListener('change', () => {
     const nextApt = aptSel.value;
-    const saved = state.apartmentSettings[nextApt] || state.layout.apartments.find((a) => a.id === nextApt)?.defaultSpot || '26';
+    const saved =
+      state.apartmentSettings[nextApt] ||
+      state.layout.apartments.find((a) => a.id === nextApt)?.defaultSpot ||
+      '26';
     populateSpotSelect(spotSel, getSelectableDefaultSpots(nextApt, state.layout.spots), saved);
   });
 
@@ -1683,171 +2319,274 @@ function openSettingsModal() {
   });
 
   document.getElementById('forgetDeviceBtn').addEventListener('click', () => {
-    closeModal();
-    clearSession(true);
+    confirmSignOut();
   });
 }
 
-async function handleOfferSpot(req, spotId) {
+/* ===========================
+   6 Sensitive Actions -> Confirm First
+   =========================== */
+
+// 1. Offer my spot
+function confirmOfferSpot(req, spotId) {
   const dict = t();
-  try {
-    const res = await apiFetch(`/api/requests/${req.id}/offer`, {
-      method: 'POST',
-      body: { lenderApt: state.apt, spotId },
-    });
-    await refreshAll();
-    openModal(`
-      <div class="modal-head">
-        <h2 class="modal-title">${dict.modalOfferedTitle}</h2>
-        <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-      </div>
-      <div class="stack-md">
-        <p class="item-meta" style="font-size:14.5px;color:#0f172a;">
-          ${dict.offeredDoneBody(res.booking.spotLabel, res.booking.borrowerApt)}
-        </p>
-        <div class="tip-banner" style="margin-top:0;">
-          <span>👍</span>
-          <span>${dict.waTipBanner}</span>
-        </div>
-        <button type="button" class="btn btn-primary btn-full" data-modal-close>OK</button>
-      </div>
-    `);
-  } catch (err) {
-    showToast(mapErrorMessage(err), true);
-    await refreshAll();
-  }
+  const range = formatRange(req.startMs, req.endMs, state.lang);
+  openConfirmModal({
+    title: dict.confirmOfferTitle,
+    body: dict.confirmOfferBody(getSpotLabel(spotId), req.requesterApt, range),
+    confirmLabel: dict.confirmOfferYes,
+    cancelLabel: dict.confirmOfferNo,
+    isDanger: false,
+    onConfirm: async () => {
+      try {
+        const res = await apiFetch(`/api/requests/${req.id}/offer`, {
+          method: 'POST',
+          body: { lenderApt: state.apt, spotId },
+        });
+        await refreshAll();
+        openModal(
+          dict.modalOfferedTitle,
+          `
+            <div class="stack-md">
+              <p class="item-meta" style="color:var(--text);font-size:16px;">
+                ${dict.offeredDoneBody(res.booking.spotLabel, res.booking.borrowerApt)}
+              </p>
+              <div class="tip-banner">
+                <span aria-hidden="true">👍</span>
+                <span>${dict.waTipBanner}</span>
+              </div>
+              <button type="button" class="btn btn-primary btn-lg btn-full" data-modal-close>${dict.doneBtn}</button>
+            </div>
+          `
+        );
+      } catch (err) {
+        closeModal();
+        showToast(mapErrorMessage(err), true);
+        await refreshAll();
+      }
+    },
+  });
 }
 
-async function handleReclaimBooking(booking) {
+// 2. Reclaim spot
+function confirmReclaimBooking(booking) {
   const dict = t();
-  try {
-    const res = await apiFetch(`/api/bookings/${booking.id}/reclaim`, {
-      method: 'POST',
-      body: { lenderApt: state.apt },
-    });
-    await refreshAll();
+  const range = formatRange(booking.startMs, booking.endMs, state.lang);
+  openConfirmModal({
+    title: dict.confirmReclaimTitle,
+    body: dict.confirmReclaimBody(booking.spotLabel, booking.borrowerApt, range),
+    confirmLabel: dict.confirmReclaimYes,
+    cancelLabel: dict.confirmReclaimNo,
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        const res = await apiFetch(`/api/bookings/${booking.id}/reclaim`, {
+          method: 'POST',
+          body: { lenderApt: state.apt },
+        });
+        await refreshAll();
 
-    const reopened = res.reopenedRequest;
-    const link = `${getBaseShareUrl()}/r/${reopened.id}`;
-    const range = formatRange(booking.startMs, booking.endMs, state.lang);
-    const msg = dict.waReclaimMsg(booking.spotLabel, booking.borrowerApt, range, link);
+        const reopened = res.reopenedRequest;
+        const link = `${getBaseShareUrl()}/r/${reopened.id}`;
+        const msg = dict.waReclaimMsg(booking.spotLabel, booking.borrowerApt, range, link);
 
-    openModal(`
-      <div class="modal-head">
-        <h2 class="modal-title">${dict.modalReclaimTitle}</h2>
-        <button type="button" class="modal-close" data-modal-close aria-label="Close">×</button>
-      </div>
-      <div class="stack-md">
-        <p class="item-meta" style="font-size:14px;color:#0f172a;">
-          ${dict.reclaimDoneBody(booking.spotLabel, booking.borrowerApt)}
-        </p>
-        <div class="wa-preview">
-          <div class="wa-preview-label">${dict.waPreviewLabel}</div>
-          <div class="wa-preview-text">${escapeHtml(msg)}</div>
-        </div>
-        <button type="button" class="btn btn-whatsapp btn-full" id="reclaimWaBtn">${dict.notifyWaBtn}</button>
-        <button type="button" class="btn btn-secondary btn-full" id="reclaimCopyBtn">${dict.copyMsgBtn}</button>
-      </div>
-    `);
+        openModal(
+          dict.modalReclaimTitle,
+          `
+            <div class="stack-md">
+              <p class="item-meta" style="color:var(--text);font-size:16px;">
+                ${dict.reclaimDoneBody(booking.spotLabel, booking.borrowerApt)}
+              </p>
+              <div class="wa-preview">
+                <div class="wa-preview-label">${dict.waPreviewLabel}</div>
+                <div class="wa-preview-text">${escapeHtml(msg)}</div>
+              </div>
+              <button type="button" class="btn btn-whatsapp btn-lg btn-full" id="reclaimWaBtn">${dict.notifyWaBtn}</button>
+              <button type="button" class="btn btn-secondary btn-full" id="reclaimCopyBtn">${dict.copyMsgBtn}</button>
+              <button type="button" class="btn btn-secondary btn-full" data-modal-close>${dict.doneBtn}</button>
+            </div>
+          `
+        );
 
-    document.getElementById('reclaimWaBtn').addEventListener('click', () => openWhatsApp(msg));
-    document.getElementById('reclaimCopyBtn').addEventListener('click', () => copyText(msg));
-  } catch (err) {
-    showToast(mapErrorMessage(err), true);
-  }
+        document.getElementById('reclaimWaBtn').addEventListener('click', () => openWhatsApp(msg));
+        document.getElementById('reclaimCopyBtn').addEventListener('click', () => copyText(msg));
+      } catch (err) {
+        closeModal();
+        showToast(mapErrorMessage(err), true);
+      }
+    },
+  });
 }
 
-async function handleReleaseBooking(booking) {
+// 3. Cancel my booking
+function confirmCancelBooking(booking) {
   const dict = t();
-  try {
-    await apiFetch(`/api/bookings/${booking.id}/cancel`, {
-      method: 'POST',
-      body: { borrowerApt: state.apt },
-    });
-    showToast(dict.toastReleased);
-    await refreshAll();
-  } catch (err) {
-    showToast(mapErrorMessage(err), true);
-  }
+  const range = formatRange(booking.startMs, booking.endMs, state.lang);
+  openConfirmModal({
+    title: dict.confirmCancelBookingTitle,
+    body: dict.confirmCancelBookingBody(booking.spotLabel, range),
+    confirmLabel: dict.confirmCancelBookingYes,
+    cancelLabel: dict.confirmCancelBookingNo,
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        await apiFetch(`/api/bookings/${booking.id}/cancel`, {
+          method: 'POST',
+          body: { borrowerApt: state.apt },
+        });
+        closeModal();
+        showToast(dict.toastBookingCancelled);
+        await refreshAll();
+      } catch (err) {
+        closeModal();
+        showToast(mapErrorMessage(err), true);
+      }
+    },
+  });
 }
 
-async function handleCloseAvailability(id) {
+// 4. Close free time
+function confirmCloseAvailability(win) {
   const dict = t();
-  try {
-    await apiFetch(`/api/availability/${id}?ownerApt=${encodeURIComponent(state.apt)}`, { method: 'DELETE' });
-    showToast(dict.toastAvailClosed);
-    await refreshAll();
-  } catch (err) {
-    showToast(mapErrorMessage(err), true);
-  }
+  const range = formatRange(win.startMs, win.endMs, state.lang);
+  openConfirmModal({
+    title: dict.confirmCloseWindowTitle,
+    body: dict.confirmCloseWindowBody(win.spotLabel || getSpotLabel(win.spotId), range),
+    confirmLabel: dict.confirmCloseWindowYes,
+    cancelLabel: dict.confirmCloseWindowNo,
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        await apiFetch(`/api/availability/${win.id}?ownerApt=${encodeURIComponent(state.apt)}`, {
+          method: 'DELETE',
+        });
+        closeModal();
+        showToast(dict.toastAvailClosed);
+        await refreshAll();
+      } catch (err) {
+        closeModal();
+        showToast(mapErrorMessage(err), true);
+      }
+    },
+  });
 }
 
-async function handleCancelRequest(id) {
+// 5. Cancel my request
+function confirmCancelRequest(req) {
   const dict = t();
-  try {
-    await apiFetch(`/api/requests/${id}`, { method: 'DELETE' });
-    if (state.deepLinkRequestId === id) {
-      clearDeepLink();
-    }
-    showToast(dict.toastReqCancelled);
-    await refreshAll();
-  } catch (err) {
-    showToast(mapErrorMessage(err), true);
-  }
+  const range = formatRange(req.startMs, req.endMs, state.lang);
+  openConfirmModal({
+    title: dict.confirmCancelReqTitle,
+    body: dict.confirmCancelReqBody(range),
+    confirmLabel: dict.confirmCancelReqYes,
+    cancelLabel: dict.confirmCancelReqNo,
+    isDanger: true,
+    onConfirm: async () => {
+      try {
+        await apiFetch(`/api/requests/${req.id}`, { method: 'DELETE' });
+        closeModal();
+        if (state.deepLinkRequestId === req.id) {
+          clearDeepLink();
+        }
+        showToast(dict.toastReqCancelled);
+        await refreshAll();
+      } catch (err) {
+        closeModal();
+        showToast(mapErrorMessage(err), true);
+      }
+    },
+  });
 }
 
-function escapeHtml(str) {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+// 6. Sign out / forget device
+function confirmSignOut() {
+  const dict = t();
+  openConfirmModal({
+    title: dict.confirmSignOutTitle,
+    body: dict.confirmSignOutBody,
+    confirmLabel: dict.confirmSignOutYes,
+    cancelLabel: dict.confirmSignOutNo,
+    isDanger: true,
+    onConfirm: () => {
+      closeModal();
+      clearSession(true);
+    },
+  });
 }
 
-/* Event Wiring & Bootstrap */
+/* ===========================
+   Event Wiring & Bootstrap
+   =========================== */
 function wireEvents() {
   document.getElementById('langBtnFi').addEventListener('click', () => setLanguage('fi'));
   document.getElementById('langBtnEn').addEventListener('click', () => setLanguage('en'));
   document.getElementById('aptSettingsBtn').addEventListener('click', openSettingsModal);
-  document.getElementById('openRequestModalBtn').addEventListener('click', openRequestModal);
-  document.getElementById('openAvailModalBtn').addEventListener('click', () => openAvailabilityModal());
-  document.getElementById('myBookBtn').addEventListener('click', openRequestModal);
-  document.getElementById('myOpenSpotBtn').addEventListener('click', () => openAvailabilityModal());
+  document.getElementById('requestsNewBtn').addEventListener('click', openRequestModal);
 
-  // 3-tab navigation
-  document.querySelectorAll('#mainTabBar [data-tab]').forEach((btn) => {
+  // Show/Hide PIN toggle
+  document.getElementById('pinToggleBtn').addEventListener('click', () => {
+    state.pinVisible = !state.pinVisible;
+    const pinInput = document.getElementById('pinInput');
+    pinInput.type = state.pinVisible ? 'text' : 'password';
+    renderGateLabels();
+    pinInput.focus();
+  });
+
+  // 4-tab navigation (desktop + mobile synced)
+  document.querySelectorAll('[data-tab]').forEach((btn) => {
     btn.addEventListener('click', () => setActiveTab(btn.dataset.tab));
   });
 
-  // All Activity timeline filter chips
-  document.querySelectorAll('#allFilterChips [data-all-filter]').forEach((btn) => {
+  // Mobile List / Map view switcher
+  document.getElementById('viewListBtn').addEventListener('click', () => setMobileBookView('list'));
+  document.getElementById('viewMapBtn').addEventListener('click', () => setMobileBookView('map'));
+
+  // Collapsible All 29 Spots accordion
+  document.getElementById('allSpotsToggleBtn').addEventListener('click', () => {
+    state.allSpotsExpanded = !state.allSpotsExpanded;
+    renderBookTab();
+  });
+
+  // Tab 3 schedule filter chips
+  document.querySelectorAll('#scheduleFilterChips [data-schedule-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      state.allFilter = btn.dataset.allFilter;
-      renderAllActivityTab();
+      state.scheduleFilter = btn.dataset.scheduleFilter;
+      renderBookingsTab();
     });
   });
 
+  // Brand link returns to Book tab and clears deep link
   document.getElementById('brandLink').addEventListener('click', (evt) => {
     evt.preventDefault();
     clearDeepLink();
-    setActiveTab('home');
+    setActiveTab('book');
   });
 
+  // Backdrop click closes modals / sheets safely
   document.getElementById('modalBackdrop').addEventListener('click', (evt) => {
     if (evt.target.id === 'modalBackdrop') closeModal();
   });
+  document.getElementById('spotSheetBackdrop').addEventListener('click', (evt) => {
+    if (evt.target.id === 'spotSheetBackdrop') closeSpotSheet();
+  });
 
+  // Escape key closes top-most overlay safely
   document.addEventListener('keydown', (evt) => {
     if (evt.key === 'Escape') {
-      if (state.fsMapOpen) closeFullscreenMap();
-      else closeModal();
+      if (!document.getElementById('modalBackdrop').classList.contains('hidden')) {
+        closeModal();
+      } else if (!document.getElementById('spotSheetBackdrop').classList.contains('hidden')) {
+        closeSpotSheet();
+      } else if (state.fsMapOpen) {
+        closeFullscreenMap();
+      }
     }
   });
 
   // Map zoom, center-island focus, and fullscreen controls
   const setMainZoom = (nextZoom, centerIsland = false) => {
     state.mapZoom = Math.max(1, Math.min(2.5, Math.round(nextZoom * 100) / 100));
-    renderMapAndStats();
+    renderMap();
     if (centerIsland) {
       centerViewportOnIsland(document.getElementById('mapContainer'));
     }
@@ -1871,7 +2610,7 @@ function wireEvents() {
   document.getElementById('fsFocusIslandBtn').addEventListener('click', () => setFsZoom(2.1, true));
   document.getElementById('fsCloseBtn').addEventListener('click', closeFullscreenMap);
 
-  // Quick date presets
+  // Quick date presets on Tab 1
   document.querySelectorAll('#quickChips .chip').forEach((btn) => {
     btn.addEventListener('click', () => {
       initQueryWindowPreset(btn.dataset.preset);
@@ -1879,7 +2618,7 @@ function wireEvents() {
     });
   });
 
-  // Manual date/time filter inputs with automatic end-time bump when start >= end
+  // Manual date/time filter inputs with automatic end-time bump
   const filterDateEl = document.getElementById('filterDate');
   const filterStartEl = document.getElementById('filterStart');
   const filterEndEl = document.getElementById('filterEnd');
@@ -1923,12 +2662,18 @@ function wireEvents() {
       const spotSel = document.getElementById('gateSpotSelect');
       const initialApt = state.apt || res.apartments[0]?.id || 'D7';
       populateAptSelect(aptSel, res.apartments, initialApt);
-      const initialSpot = state.apartmentSettings[initialApt] || res.apartments.find((a) => a.id === initialApt)?.defaultSpot || '26';
+      const initialSpot =
+        state.apartmentSettings[initialApt] ||
+        res.apartments.find((a) => a.id === initialApt)?.defaultSpot ||
+        '26';
       populateSpotSelect(spotSel, getSelectableDefaultSpots(initialApt, res.spots), initialSpot);
 
       aptSel.onchange = () => {
         const chosen = aptSel.value;
-        const suggested = state.apartmentSettings[chosen] || res.apartments.find((a) => a.id === chosen)?.defaultSpot || '26';
+        const suggested =
+          state.apartmentSettings[chosen] ||
+          res.apartments.find((a) => a.id === chosen)?.defaultSpot ||
+          '26';
         populateSpotSelect(spotSel, getSelectableDefaultSpots(chosen, res.spots), suggested);
       };
 
@@ -1977,6 +2722,7 @@ async function enterApp() {
 }
 
 async function boot() {
+  document.documentElement.lang = state.lang;
   renderStaticLabels();
   initQueryWindowPreset('today');
   wireEvents();

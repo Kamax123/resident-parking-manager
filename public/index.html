@@ -5,71 +5,128 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="robots" content="noindex, nofollow" />
   <meta name="description" content="Private community guest parking map and request board for residents." />
-  <title>Vieraspysäköinti · Community Parking</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230d9488'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='20' font-weight='800' fill='%23ffffff'%3EP%3C/text%3E%3C/svg%3E" />
+  <title>Vieraspysäköinti · Guest Parking</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Ctext x='16' y='22' text-anchor='middle' font-family='sans-serif' font-size='20' font-weight='800' fill='%23ffffff'%3EP%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
-  <!-- Sticky Top Navigation -->
+  <!-- Sticky Top Header -->
   <header class="topbar" id="topbar">
     <div class="topbar-inner">
       <a href="/" class="brand" id="brandLink">
         <span class="brand-mark" aria-hidden="true">P</span>
-        <span class="brand-title" id="brandTitle">Vieraspysäköinti</span>
+        <span class="brand-title brand-title-full" id="brandTitleFull">Vieraspysäköinti</span>
+        <span class="brand-title brand-title-short" id="brandTitleShort">Pysäköinti</span>
       </a>
+
+      <!-- Desktop Horizontal 4-Tab Navigation (>=900px) -->
+      <nav class="desktop-nav hidden" id="desktopTabBar" role="tablist" aria-label="Päävalikko">
+        <button type="button" class="nav-tab-btn active" id="dTabBook" role="tab" aria-selected="true" aria-controls="tabPanelBook" data-tab="book">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+            <path d="M9 17V7h4.5a3 3 0 0 1 0 6H9"></path>
+          </svg>
+          <span class="nav-label" data-i18n-tab="book">Varaa</span>
+        </button>
+        <button type="button" class="nav-tab-btn" id="dTabRequests" role="tab" aria-selected="false" aria-controls="tabPanelRequests" data-tab="requests">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+          </svg>
+          <span class="nav-label" data-i18n-tab="requests">Pyynnöt</span>
+          <span class="nav-badge nav-badge-amber hidden" data-badge="requests">0</span>
+        </button>
+        <button type="button" class="nav-tab-btn" id="dTabBookings" role="tab" aria-selected="false" aria-controls="tabPanelBookings" data-tab="bookings">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+            <line x1="16" y1="2" x2="16" y2="6"></line>
+            <line x1="8" y1="2" x2="8" y2="6"></line>
+            <line x1="3" y1="10" x2="21" y2="10"></line>
+            <path d="m9 16 2 2 4-4"></path>
+          </svg>
+          <span class="nav-label" data-i18n-tab="bookings">Varaukset</span>
+          <span class="nav-badge nav-badge-teal hidden" data-badge="bookings">0</span>
+        </button>
+        <button type="button" class="nav-tab-btn" id="dTabSpace" role="tab" aria-selected="false" aria-controls="tabPanelSpace" data-tab="space">
+          <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
+          <span class="nav-label" data-i18n-tab="space">Oma paikka</span>
+        </button>
+      </nav>
+
       <div class="topbar-controls">
-        <div class="lang-switch" role="group" aria-label="Language">
-          <button type="button" class="lang-btn" id="langBtnFi" data-lang="fi">FI</button>
-          <span class="lang-sep" aria-hidden="true">|</span>
-          <button type="button" class="lang-btn" id="langBtnEn" data-lang="en">EN</button>
+        <div class="lang-switch" id="langSwitchGroup" role="group" aria-label="Kielen valinta">
+          <button type="button" class="lang-btn" id="langBtnFi" data-lang="fi" aria-pressed="true">FI</button>
+          <button type="button" class="lang-btn" id="langBtnEn" data-lang="en" aria-pressed="false">EN</button>
         </div>
-        <button type="button" class="apt-pill hidden" id="aptSettingsBtn" aria-label="Apartment settings">
-          <span class="apt-dot" aria-hidden="true"></span>
+        <button type="button" class="apt-pill hidden" id="aptSettingsBtn" aria-label="Asunnon ja paikan asetukset">
+          <svg class="apt-home-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 10.5 12 3l9 7.5"></path>
+            <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
+          </svg>
           <span id="aptPillLabel">As. D7</span>
+          <span class="apt-chevron" aria-hidden="true">▾</span>
         </button>
       </div>
     </div>
   </header>
 
-  <!-- PIN & Apartment Gate (shown when not yet unlocked on this device) -->
+  <!-- Calm Offline Banner (shown ONLY when SSE connection drops) -->
+  <div class="offline-banner hidden" id="offlineBanner" role="status" aria-live="polite">
+    <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <circle cx="12" cy="12" r="10"></circle>
+      <line x1="12" y1="8" x2="12" y2="12"></line>
+      <line x1="12" y1="16" x2="12.01" y2="16"></line>
+    </svg>
+    <span id="offlineBannerText">Yhteys katkesi — yhdistetään uudelleen…</span>
+  </div>
+
+  <!-- Screen 0: 2-Step Welcome / PIN Gate -->
   <main class="gate-shell hidden" id="gateView">
     <section class="gate-card">
-      <div class="gate-eyebrow" id="gateEyebrow">Taloyhtiön vieraspysäköinti</div>
-      <h1 class="gate-heading" id="gateHeading">Kirjaudu sisään PIN-koodilla</h1>
-      <p class="gate-sub" id="gateSub">Ei tunnuksia tai salasanoja — valitse vain asuntosi ja syötä taloyhtiön yhteinen PIN-koodi.</p>
+      <div class="gate-step-pill" id="gateStepPill">Vaihe 1 / 2</div>
+      <h1 class="gate-heading" id="gateHeading">Tervetuloa vieraspysäköintiin</h1>
+      <p class="gate-sub" id="gateSub">Syötä taloyhtiön yhteinen PIN-koodi. Et tarvitse käyttäjätunnusta.</p>
 
-      <form id="pinForm" class="stack-md" novalidate>
+      <form id="pinForm" class="stack-lg" novalidate>
         <div class="field">
           <label for="pinInput" id="pinLabel">Taloyhtiön PIN-koodi</label>
-          <input
-            type="password"
-            id="pinInput"
-            name="pin"
-            inputmode="text"
-            autocomplete="off"
-            required
-            placeholder="••••"
-          />
+          <div class="pin-input-row">
+            <input
+              type="password"
+              id="pinInput"
+              name="pin"
+              class="pin-input"
+              inputmode="text"
+              autocomplete="off"
+              required
+              placeholder="Syötä PIN-koodi"
+            />
+            <button type="button" class="btn btn-secondary pin-toggle-btn" id="pinToggleBtn" aria-pressed="false" aria-label="Näytä PIN-koodi">
+              Näytä
+            </button>
+          </div>
         </div>
         <p class="form-error hidden" id="pinError" role="alert"></p>
-        <button type="submit" class="btn btn-primary btn-full" id="pinSubmitBtn">Jatka</button>
+        <button type="submit" class="btn btn-primary btn-lg btn-full" id="pinSubmitBtn">Jatka</button>
       </form>
 
-      <form id="aptSelectForm" class="stack-md hidden" novalidate>
+      <form id="aptSelectForm" class="stack-lg hidden" novalidate>
         <div class="field">
-          <label for="gateAptSelect" id="gateAptLabel">Valitse asuntosi</label>
-          <select id="gateAptSelect" required></select>
+          <label for="gateAptSelect" id="gateAptLabel">Oma asuntosi</label>
+          <select id="gateAptSelect" class="select-lg" required></select>
         </div>
         <div class="field">
           <label for="gateSpotSelect" id="gateSpotLabel">Oletuspaikka, jota yleensä lainaat</label>
-          <select id="gateSpotSelect" required></select>
-          <p class="field-hint" id="gateSpotHint">Voit vaihtaa tätä myöhemmin milloin vain (esim. oma pihapaikka tai numeropaikka 22–29).</p>
+          <select id="gateSpotSelect" class="select-lg" required></select>
+          <p class="field-hint" id="gateSpotHint">Voit vaihtaa tätä myöhemmin milloin vain.</p>
         </div>
-        <button type="submit" class="btn btn-primary btn-full" id="aptConfirmBtn">Avaa pysäköintisivu</button>
+        <button type="submit" class="btn btn-primary btn-lg btn-full" id="aptConfirmBtn">Avaa pysäköinti</button>
       </form>
 
       <p class="privacy-footnote" id="gatePrivacyNote">
-        Ei evästeitä tai seurantaa. Valintasi tallennetaan vain tämän laitteen localStorage-muistiin.
+        Ei evästeitä, ei seurantaa, ei henkilötietoja. Valintasi tallennetaan vain tälle laitteelle.
       </p>
     </section>
   </main>
@@ -79,194 +136,274 @@
     <!-- Deep-Link Request Spotlight (/r/:id) -->
     <section class="spotlight-wrap hidden" id="deepLinkSection" aria-live="polite"></section>
 
-    <!-- Primary 3-Tab Navigation -->
-    <nav class="tab-bar" id="mainTabBar" role="tablist" aria-label="Main navigation">
-      <button type="button" class="tab-btn active" id="tabBtnHome" role="tab" aria-selected="true" aria-controls="tabPanelHome" data-tab="home">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
-          <line x1="9" y1="3" x2="9" y2="18"></line>
-          <line x1="15" y1="6" x2="15" y2="21"></line>
+    <!-- TAB 1: Varaa / Book (Time Picker + List + Courtyard Map) -->
+    <section class="tab-panel" id="tabPanelBook" role="tabpanel" aria-labelledby="dTabBook mTabBook">
+      <div class="book-layout">
+        <!-- Left Column (Desktop) / Primary Stack (Mobile) -->
+        <div class="book-primary-col">
+          <!-- Time Picker Card -->
+          <div class="card filter-card">
+            <h1 class="card-heading" id="bookHeading">Milloin tarvitset paikan?</h1>
+            <div class="quick-chips" id="quickChips" role="group" aria-label="Pikavalinnat">
+              <button type="button" class="chip active" data-preset="today" id="chipToday">Tänään</button>
+              <button type="button" class="chip" data-preset="tomorrow" id="chipTomorrow">Huomenna</button>
+              <button type="button" class="chip" data-preset="weekend" id="chipWeekend">Viikonloppu</button>
+            </div>
+            <div class="filter-inputs">
+              <div class="field filter-date-field">
+                <label for="filterDate" id="filterDateLabel">Päivä</label>
+                <input type="date" id="filterDate" />
+              </div>
+              <div class="field">
+                <label for="filterStart" id="filterStartLabel">Alkaa</label>
+                <select id="filterStart"></select>
+              </div>
+              <div class="field">
+                <label for="filterEnd" id="filterEndLabel">Päättyy</label>
+                <select id="filterEnd"></select>
+              </div>
+            </div>
+            <!-- Single Plain Availability Status Strip -->
+            <div class="availability-strip" id="availabilityStrip" aria-live="polite"></div>
+          </div>
+
+          <!-- Mobile-only 2-Segment View Switcher (<980px): List (default) | Courtyard Map -->
+          <div class="view-switcher" id="bookViewSwitcher" role="group" aria-label="Näkymän valinta">
+            <button type="button" class="segment-btn active" id="viewListBtn" data-view="list" aria-pressed="true">
+              <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <line x1="8" y1="6" x2="21" y2="6"></line>
+                <line x1="8" y1="12" x2="21" y2="12"></line>
+                <line x1="8" y1="18" x2="21" y2="18"></line>
+                <circle cx="4" cy="6" r="1.2" fill="currentColor"></circle>
+                <circle cx="4" cy="12" r="1.2" fill="currentColor"></circle>
+                <circle cx="4" cy="18" r="1.2" fill="currentColor"></circle>
+              </svg>
+              <span id="viewListLabel">Lista</span>
+            </button>
+            <button type="button" class="segment-btn" id="viewMapBtn" data-view="map" aria-pressed="false">
+              <svg class="inline-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon>
+                <line x1="9" y1="3" x2="9" y2="18"></line>
+                <line x1="15" y1="6" x2="15" y2="21"></line>
+              </svg>
+              <span id="viewMapLabel">Kartta</span>
+            </button>
+          </div>
+
+          <!-- List View Content (always shown on Desktop; toggled on Mobile) -->
+          <div class="book-list-section" id="bookListSection">
+            <!-- Free Spots List -->
+            <div class="stack-md hidden" id="bookFreeWrap">
+              <h2 class="section-label" id="bookFreeHeading">Vapaat paikat (0)</h2>
+              <div class="card-list" id="bookFreeList"></div>
+            </div>
+
+            <!-- Ask Neighbors CTA Card (prominent when 0 free, calm secondary below when >0 free) -->
+            <div id="bookAskSection"></div>
+
+            <!-- Collapsible All 29 Spots List -->
+            <div class="all-spots-accordion" id="allSpotsAccordion">
+              <button type="button" class="accordion-btn" id="allSpotsToggleBtn" aria-expanded="false" aria-controls="allSpotsListWrap">
+                <span id="allSpotsToggleLabel">Näytä kaikki 29 paikkaa</span>
+                <span class="accordion-chevron" aria-hidden="true">▾</span>
+              </button>
+              <div class="all-spots-body hidden" id="allSpotsListWrap"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Right Column (Desktop sticky) / Map View (Mobile) -->
+        <div class="book-map-col" id="bookMapSection">
+          <div class="card map-card">
+            <div class="map-header-bar">
+              <h2 class="map-card-title" id="mapSectionTitle">Pihakartta</h2>
+              <div class="map-toolbar">
+                <div class="map-zoom-group" id="mapZoomGroup" role="group" aria-label="Kartan suurennos">
+                  <button type="button" class="map-tool-btn map-tool-icon" id="mapZoomOutBtn" aria-label="Loitonna karttaa">−</button>
+                  <button type="button" class="map-tool-btn map-zoom-readout" id="mapZoomResetBtn" aria-label="Palauta kartan koko">100%</button>
+                  <button type="button" class="map-tool-btn map-tool-icon" id="mapZoomInBtn" aria-label="Lähennä karttaa">+</button>
+                </div>
+                <div class="map-toolbar-right">
+                  <button type="button" class="map-tool-btn" id="mapFocusIslandBtn">Keskipiha 22–29</button>
+                  <button type="button" class="map-tool-btn map-tool-primary" id="mapExpandBtn">Koko näyttö</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="map-viewport" id="mapContainer" role="region" aria-label="Taloyhtiön pihakartta"></div>
+
+            <!-- Compact 4-item Colorblind-Safe Map Key -->
+            <div class="map-key" id="mapKey">
+              <span class="map-key-item">
+                <span class="key-swatch key-swatch-free" aria-hidden="true">✓</span>
+                <span id="mapKeyFree">Vapaa</span>
+              </span>
+              <span class="map-key-item">
+                <span class="key-swatch key-swatch-taken" aria-hidden="true">
+                  <svg width="13" height="10" viewBox="-12 -8 24 17"><path d="M-11 2 L-8 -5 Q-7 -7 -4 -7 L4 -7 Q7 -7 8 -5 L11 2 Z" fill="#991b1b"/><rect x="-12" y="1" width="24" height="7" rx="2.5" fill="#991b1b"/></svg>
+                </span>
+                <span id="mapKeyTaken">Varattu</span>
+              </span>
+              <span class="map-key-item">
+                <span class="key-swatch key-swatch-closed" aria-hidden="true"></span>
+                <span id="mapKeyClosed">Suljettu</span>
+              </span>
+              <span class="map-key-item">
+                <span class="key-swatch key-swatch-mine" aria-hidden="true">★</span>
+                <span id="mapKeyMine">Oma paikka</span>
+              </span>
+            </div>
+
+            <!-- Desktop Pinned Spot Detail Panel (always visible at bottom of sticky map card on >=980px) -->
+            <div class="desktop-spot-detail" id="desktopSpotDetail" aria-live="polite"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Pyynnöt / Requests -->
+    <section class="tab-panel hidden" id="tabPanelRequests" role="tabpanel" aria-labelledby="dTabRequests mTabRequests">
+      <div class="panel-container">
+        <div class="panel-header-row">
+          <div>
+            <h1 class="page-h1" id="requestsTitle">Paikkapyynnöt</h1>
+            <p class="panel-subtitle" id="requestsSubtitle">Auta naapuria tarjoamalla paikkaasi tai tee oma pyyntö</p>
+          </div>
+          <button type="button" class="btn btn-primary" id="requestsNewBtn">+ Uusi pyyntö</button>
+        </div>
+
+        <div class="feed-group">
+          <h2 class="section-label" id="neighborRequestsHeading">Naapureiden pyynnöt (0)</h2>
+          <div class="card-list" id="neighborRequestsList"></div>
+        </div>
+
+        <div class="feed-group">
+          <h2 class="section-label" id="myRequestsHeading">Omat avoimet pyynnöt (0)</h2>
+          <div class="card-list" id="myOpenRequestsList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: Varaukset / Bookings -->
+    <section class="tab-panel hidden" id="tabPanelBookings" role="tabpanel" aria-labelledby="dTabBookings mTabBookings">
+      <div class="panel-container">
+        <div class="panel-header-row">
+          <div>
+            <h1 class="page-h1" id="bookingsTitle">Varaukset</h1>
+            <p class="panel-subtitle" id="bookingsSubtitle">Omat varauksesi sekä koko pihan tulevat ajat</p>
+          </div>
+        </div>
+
+        <!-- Own upcoming bookings/loans (shown when non-empty) -->
+        <div class="feed-group hidden" id="myUpcomingBookingsGroup">
+          <h2 class="section-label" id="myUpcomingHeading">Omat tulevat varaukset (0)</h2>
+          <div class="card-list" id="myUpcomingBookingsList"></div>
+        </div>
+
+        <!-- Full Courtyard Schedule -->
+        <div class="feed-group">
+          <h2 class="section-label" id="communityScheduleHeading">Koko pihan aikataulu</h2>
+          <div class="schedule-filters" id="scheduleFilterChips" role="group" aria-label="Suodata aikataulua">
+            <button type="button" class="chip active" data-schedule-filter="all" id="schedFilterAll">Kaikki (0)</button>
+            <button type="button" class="chip" data-schedule-filter="bookings" id="schedFilterBookings">Varaukset (0)</button>
+            <button type="button" class="chip" data-schedule-filter="windows" id="schedFilterWindows">Vapaat ajat (0)</button>
+          </div>
+          <div class="timeline-container" id="communityScheduleList"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: Oma paikka / My Space -->
+    <section class="tab-panel hidden" id="tabPanelSpace" role="tabpanel" aria-labelledby="dTabSpace mTabSpace">
+      <div class="panel-container">
+        <!-- Hero Card: Your Parking Space -->
+        <div class="card space-hero-card" id="mySpaceHero"></div>
+
+        <!-- Section 1: Lent to neighbors -->
+        <div class="feed-group">
+          <h2 class="section-label" id="myLentHeading">Lainattu naapureille (0)</h2>
+          <div class="card-list" id="myLentList"></div>
+        </div>
+
+        <!-- Section 2: Your open free times -->
+        <div class="feed-group">
+          <h2 class="section-label" id="myOpenWindowsHeading">Omat avatut ajat (0)</h2>
+          <div class="card-list" id="myOpenWindowsList"></div>
+        </div>
+
+        <!-- Section 3: Apartment & default spot -->
+        <div class="card space-settings-card" id="mySpaceSettingsCard"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Persistent Mobile Bottom Tab Bar (<900px) -->
+  <nav class="mobile-bottom-nav hidden" id="mobileTabBar" role="tablist" aria-label="Päävalikko">
+    <button type="button" class="mobile-tab-btn active" id="mTabBook" role="tab" aria-selected="true" aria-controls="tabPanelBook" data-tab="book">
+      <span class="mobile-tab-icon-wrap">
+        <svg class="mobile-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="18" height="18" rx="4"></rect>
+          <path d="M9 17V7h4.5a3 3 0 0 1 0 6H9"></path>
         </svg>
-        <span class="tab-label" id="tabLabelHome">Koti</span>
-      </button>
-      <button type="button" class="tab-btn" id="tabBtnMine" role="tab" aria-selected="false" aria-controls="tabPanelMine" data-tab="mine">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+      </span>
+      <span class="mobile-tab-label" data-i18n-tab="book">Varaa</span>
+    </button>
+    <button type="button" class="mobile-tab-btn" id="mTabRequests" role="tab" aria-selected="false" aria-controls="tabPanelRequests" data-tab="requests">
+      <span class="mobile-tab-icon-wrap">
+        <svg class="mobile-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"></path>
+        </svg>
+        <span class="mobile-tab-badge nav-badge-amber hidden" data-badge="requests">0</span>
+      </span>
+      <span class="mobile-tab-label" data-i18n-tab="requests">Pyynnöt</span>
+    </button>
+    <button type="button" class="mobile-tab-btn" id="mTabBookings" role="tab" aria-selected="false" aria-controls="tabPanelBookings" data-tab="bookings">
+      <span class="mobile-tab-icon-wrap">
+        <svg class="mobile-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2"></rect>
           <line x1="16" y1="2" x2="16" y2="6"></line>
           <line x1="8" y1="2" x2="8" y2="6"></line>
           <line x1="3" y1="10" x2="21" y2="10"></line>
           <path d="m9 16 2 2 4-4"></path>
         </svg>
-        <span class="tab-label" id="tabLabelMine">Omat varaukset</span>
-        <span class="tab-badge hidden" id="tabBadgeMine">0</span>
-      </button>
-      <button type="button" class="tab-btn" id="tabBtnAll" role="tab" aria-selected="false" aria-controls="tabPanelAll" data-tab="all">
-        <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="9"></circle>
-          <polyline points="12 7 12 12 15.5 14"></polyline>
+        <span class="mobile-tab-badge nav-badge-teal hidden" data-badge="bookings">0</span>
+      </span>
+      <span class="mobile-tab-label" data-i18n-tab="bookings">Varaukset</span>
+    </button>
+    <button type="button" class="mobile-tab-btn" id="mTabSpace" role="tab" aria-selected="false" aria-controls="tabPanelSpace" data-tab="space">
+      <span class="mobile-tab-icon-wrap">
+        <svg class="mobile-tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5"></path>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"></path>
         </svg>
-        <span class="tab-label" id="tabLabelAll">Kaikki ajat</span>
-        <span class="tab-badge hidden" id="tabBadgeAll">0</span>
-      </button>
-    </nav>
+      </span>
+      <span class="mobile-tab-label" data-i18n-tab="space">Oma paikka</span>
+    </button>
+  </nav>
 
-    <!-- TAB 1: Home (Book a New Spot + Live Interactive Courtyard Map) -->
-    <section class="tab-panel" id="tabPanelHome" role="tabpanel" aria-labelledby="tabBtnHome">
-      <div class="home-grid">
-        <!-- Quick Actions -->
-        <div class="home-actions">
-          <div class="primary-actions">
-            <button type="button" class="btn btn-primary" id="openRequestModalBtn">+ Varaa uusi paikka</button>
-            <button type="button" class="btn btn-secondary" id="openAvailModalBtn">Avaa oma paikka</button>
-          </div>
-        </div>
-
-        <!-- Open Spot Requests (visible on Home for quick neighbor help) -->
-        <div class="home-requests" id="homeRequestsSection">
-          <div class="feed-heading" id="homeRequestsHeading">AVOIMET PYYNNÖT (0)</div>
-          <div class="card-list" id="homeRequestsList"></div>
-        </div>
-
-        <!-- Time Interval Picker -->
-        <div class="home-filter">
-          <div class="card filter-card">
-            <div class="quick-chips" id="quickChips">
-              <button type="button" class="chip" data-preset="today" id="chipToday">Tänään</button>
-              <button type="button" class="chip" data-preset="tomorrow" id="chipTomorrow">Huomenna</button>
-              <button type="button" class="chip" data-preset="weekend" id="chipWeekend">Viikonloppu</button>
-            </div>
-            <div class="filter-inputs">
-              <div class="field-compact filter-date-field">
-                <label for="filterDate" id="filterDateLabel">Päivä</label>
-                <input type="date" id="filterDate" />
-              </div>
-              <div class="field-compact">
-                <label for="filterStart" id="filterStartLabel">Alkaa</label>
-                <select id="filterStart"></select>
-              </div>
-              <div class="field-compact">
-                <label for="filterEnd" id="filterEndLabel">Päättyy</label>
-                <select id="filterEnd"></select>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Interactive Courtyard Map -->
-        <div class="home-map" aria-labelledby="mapSectionTitle">
-          <div class="section-head-row">
-            <h1 class="page-h1" id="mapSectionTitle">Pihakartta</h1>
-            <span class="live-indicator" id="liveIndicator" title="Live updates">
-              <span class="live-dot" aria-hidden="true"></span>
-              <span id="liveLabel">Reaaliaikainen</span>
-            </span>
-          </div>
-
-          <div class="stats-row" id="mapStatsRow">
-            <span class="stat-pill"><span class="dot dot-free"></span><span id="statFree">0 vapaana</span></span>
-            <span class="stat-pill"><span class="dot dot-taken"></span><span id="statTaken">0 varattu</span></span>
-            <span class="stat-pill"><span class="dot dot-closed"></span><span id="statClosed">29 suljettu</span></span>
-          </div>
-
-          <div class="card map-card">
-            <div class="map-toolbar">
-              <div class="map-zoom-group" role="group" aria-label="Map zoom">
-                <button type="button" class="map-tool-btn" id="mapZoomOutBtn" aria-label="Zoom out">−</button>
-                <button type="button" class="map-tool-btn map-zoom-readout" id="mapZoomResetBtn">100%</button>
-                <button type="button" class="map-tool-btn" id="mapZoomInBtn" aria-label="Zoom in">+</button>
-              </div>
-              <div class="map-toolbar-right">
-                <button type="button" class="map-tool-btn" id="mapFocusIslandBtn">Keskipiha 22–29</button>
-                <button type="button" class="map-tool-btn map-tool-primary" id="mapExpandBtn">⤢ Suurenna</button>
-              </div>
-            </div>
-            <div class="map-viewport" id="mapContainer" role="region" aria-label="Courtyard parking map"></div>
-            <div class="map-legend">
-              <span class="legend-item"><span class="legend-swatch swatch-free"></span><span id="legFree">Vapaa</span></span>
-              <span class="legend-item"><span class="legend-swatch swatch-taken"></span><span id="legTaken">Varattu</span></span>
-              <span class="legend-item"><span class="legend-swatch swatch-closed"></span><span id="legClosed">Suljettu</span></span>
-            </div>
-          </div>
-        </div>
-
-        <!-- Contextual Selected Spot Card -->
-        <div class="home-spot">
-          <div class="card spot-detail-card" id="spotDetailCard" aria-live="polite"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 2: My Bookings (My Reservations, Lent Spots, My Open Requests, My Opened Spots) -->
-    <section class="tab-panel hidden" id="tabPanelMine" role="tabpanel" aria-labelledby="tabBtnMine">
-      <div class="panel-container">
-        <div class="panel-header-row">
-          <div>
-            <h1 class="page-h1" id="myTabTitle">Omat varaukset</h1>
-            <p class="panel-subtitle" id="myTabSubtitle"></p>
-          </div>
-          <div class="panel-header-actions">
-            <button type="button" class="btn btn-primary btn-sm" id="myBookBtn">+ Varaa uusi paikka</button>
-            <button type="button" class="btn btn-secondary btn-sm" id="myOpenSpotBtn">Avaa oma paikka</button>
-          </div>
-        </div>
-
-        <div class="feed-group" id="myBookingsGroup">
-          <div class="feed-heading" id="myBookingsHeading">OMAT VARAUKSET JA LAINAUKSET (0)</div>
-          <div class="card-list" id="myBookingsList"></div>
-        </div>
-
-        <div class="feed-group hidden" id="myRequestsGroup">
-          <div class="feed-heading" id="myRequestsHeading">OMAT AVOIMET PYYNNÖT (0)</div>
-          <div class="card-list" id="myRequestsList"></div>
-        </div>
-
-        <div class="feed-group" id="myWindowsGroup">
-          <div class="feed-heading" id="myWindowsHeading">OMAT AVATUT PAIKAT (0)</div>
-          <div class="card-list" id="myWindowsList"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- TAB 3: All Reservations & Opened Spots by Time -->
-    <section class="tab-panel hidden" id="tabPanelAll" role="tabpanel" aria-labelledby="tabBtnAll">
-      <div class="panel-container">
-        <div class="panel-header-row">
-          <div>
-            <h1 class="page-h1" id="allTabTitle">Kaikki varaukset ja avatut paikat</h1>
-            <p class="panel-subtitle" id="allTabSubtitle">Aikajärjestyksessä tulevista alkaen</p>
-          </div>
-        </div>
-
-        <div class="timeline-filters" id="allFilterChips" role="group" aria-label="Filter schedule">
-          <button type="button" class="chip active" data-all-filter="all" id="allFilterAll">Kaikki (0)</button>
-          <button type="button" class="chip" data-all-filter="bookings" id="allFilterBookings">Varaukset (0)</button>
-          <button type="button" class="chip" data-all-filter="windows" id="allFilterWindows">Avatut paikat (0)</button>
-          <button type="button" class="chip" data-all-filter="requests" id="allFilterRequests">Pyynnöt (0)</button>
-        </div>
-
-        <div class="timeline-container" id="allTimelineList"></div>
-      </div>
-    </section>
-  </main>
+  <!-- Mobile Spot Detail Bottom Sheet -->
+  <div class="sheet-backdrop hidden" id="spotSheetBackdrop" role="dialog" aria-modal="true" aria-labelledby="spotSheetTitle">
+    <div class="sheet-card" id="spotSheetCard" tabindex="-1"></div>
+  </div>
 
   <!-- Fullscreen Interactive Map Overlay -->
-  <div class="fs-map-overlay hidden" id="fullscreenMapOverlay" role="dialog" aria-modal="true" aria-label="Expanded parking map">
+  <div class="fs-map-overlay hidden" id="fullscreenMapOverlay" role="dialog" aria-modal="true" aria-label="Suurennettu pihakartta">
     <div class="fs-map-header">
-      <div class="map-zoom-group" role="group" aria-label="Fullscreen map zoom">
-        <button type="button" class="map-tool-btn" id="fsZoomOutBtn" aria-label="Zoom out">−</button>
-        <button type="button" class="map-tool-btn map-zoom-readout" id="fsZoomResetBtn">150%</button>
-        <button type="button" class="map-tool-btn" id="fsZoomInBtn" aria-label="Zoom in">+</button>
+      <div class="map-zoom-group" id="fsZoomGroup" role="group" aria-label="Kartan suurennos">
+        <button type="button" class="map-tool-btn map-tool-icon" id="fsZoomOutBtn" aria-label="Loitonna karttaa">−</button>
+        <button type="button" class="map-tool-btn map-zoom-readout" id="fsZoomResetBtn" aria-label="Palauta kartan koko">150%</button>
+        <button type="button" class="map-tool-btn map-tool-icon" id="fsZoomInBtn" aria-label="Lähennä karttaa">+</button>
         <button type="button" class="map-tool-btn" id="fsFocusIslandBtn">22–29</button>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" id="fsCloseBtn">Sulje ✕</button>
+      <button type="button" class="btn btn-secondary" id="fsCloseBtn">Sulje</button>
     </div>
     <div class="fs-map-viewport" id="fsMapContainer"></div>
-    <div class="fs-map-footer" id="fsSpotDetail"></div>
+    <div class="fs-map-footer" id="fsSpotDetail" aria-live="polite"></div>
   </div>
 
   <!-- Modal Backdrop & Dialogs -->
   <div class="modal-backdrop hidden" id="modalBackdrop" role="dialog" aria-modal="true">
-    <div class="modal-card" id="modalCard"></div>
+    <div class="modal-card" id="modalCard" tabindex="-1"></div>
   </div>
 
   <!-- Toast Container -->

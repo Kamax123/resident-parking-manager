@@ -1823,17 +1823,17 @@ function openRequestModal() {
           </div>
         </div>
 
-        <label class="checkbox-row" for="reqMultiDay">
-          <input type="checkbox" id="reqMultiDay" ${initMulti ? 'checked' : ''} />
-          <span>${dict.multiDayToggle}</span>
-        </label>
-
         <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="reqEndDateWrap">
           <div class="field">
             <label for="reqEndDate">${dict.fieldEndDate}</label>
             <input type="date" id="reqEndDate" value="${toDateInputValue(e)}" required />
           </div>
         </div>
+
+        <label class="checkbox-row" for="reqMultiDay">
+          <input type="checkbox" id="reqMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.multiDayToggle}</span>
+        </label>
 
         <div class="field">
           <label for="reqNote">${dict.fieldNote}</label>
@@ -2037,17 +2037,17 @@ function openAvailabilityModal(preselectedSpotId = null) {
           </div>
         </div>
 
-        <label class="checkbox-row" for="availMultiDay">
-          <input type="checkbox" id="availMultiDay" ${initMulti ? 'checked' : ''} />
-          <span>${dict.multiDayToggle}</span>
-        </label>
-
         <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="availEndDateWrap">
           <div class="field">
             <label for="availEndDate">${dict.fieldEndDate}</label>
             <input type="date" id="availEndDate" value="${toDateInputValue(e)}" required />
           </div>
         </div>
+
+        <label class="checkbox-row" for="availMultiDay">
+          <input type="checkbox" id="availMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.multiDayToggle}</span>
+        </label>
 
         <div class="field">
           <label for="availNote">${dict.fieldNote}</label>
@@ -2222,17 +2222,17 @@ function openReserveModal(spotId, availWindow = null) {
           </div>
         </div>
 
-        <label class="checkbox-row" for="resMultiDay">
-          <input type="checkbox" id="resMultiDay" ${initMulti ? 'checked' : ''} />
-          <span>${dict.bookOvernightToggle}</span>
-        </label>
-
         <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="resEndDateWrap">
           <div class="field">
             <label for="resEndDate">${dict.fieldEndDate}</label>
             <input type="date" id="resEndDate" value="${toDateInputValue(e)}" required />
           </div>
         </div>
+
+        <label class="checkbox-row" for="resMultiDay">
+          <input type="checkbox" id="resMultiDay" ${initMulti ? 'checked' : ''} />
+          <span>${dict.bookOvernightToggle}</span>
+        </label>
 
         <p class="field-hint">${dict.reservePartialHint}</p>
 

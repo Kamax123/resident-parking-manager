@@ -1012,12 +1012,12 @@ button {
   grid-column: 1 / -1;
 }
 
-.filter-overnight-row {
+.filter-end-date-wrap {
   margin-top: 12px;
 }
 
-.filter-end-date-wrap {
-  margin-top: 10px;
+.filter-overnight-row {
+  margin-top: 12px;
 }
 
 .availability-strip {

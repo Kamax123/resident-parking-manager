@@ -61,3 +61,28 @@ test('Public assets contain zero external CDNs, fonts, or tracking scripts and a
   }
   assert.deepEqual(missing, [], `Missing DOM IDs referenced in app.js: ${missing.join(', ')}`);
 });
+
+test('Overnight/multi-day forms place End date row directly below Start date and above the overnight checkbox', () => {
+  const html = fs.readFileSync(path.join(PUBLIC_DIR, 'index.html'), 'utf8');
+  const appJs = fs.readFileSync(path.join(PUBLIC_DIR, 'app.js'), 'utf8');
+
+  const cases = [
+    { name: 'Tab 1 filter card', src: html, startId: 'filterInputs', endWrapId: 'filterEndDateWrap', checkboxId: 'filterOvernight' },
+    { name: 'Request modal', src: appJs, startId: 'reqStartGroup', endWrapId: 'reqEndDateWrap', checkboxId: 'reqMultiDay' },
+    { name: 'Availability modal', src: appJs, startId: 'availStartGroup', endWrapId: 'availEndDateWrap', checkboxId: 'availMultiDay' },
+    { name: 'Reserve modal', src: appJs, startId: 'resStartGroup', endWrapId: 'resEndDateWrap', checkboxId: 'resMultiDay' },
+  ];
+
+  for (const c of cases) {
+    const startIdx = c.src.indexOf(`id="${c.startId}"`);
+    const endWrapIdx = c.src.indexOf(`id="${c.endWrapId}"`);
+    const checkboxIdx = c.src.indexOf(`id="${c.checkboxId}"`);
+    assert.ok(startIdx !== -1, `${c.name}: missing id="${c.startId}"`);
+    assert.ok(endWrapIdx !== -1, `${c.name}: missing id="${c.endWrapId}"`);
+    assert.ok(checkboxIdx !== -1, `${c.name}: missing id="${c.checkboxId}"`);
+    assert.ok(
+      startIdx < endWrapIdx && endWrapIdx < checkboxIdx,
+      `${c.name}: expected ${c.endWrapId} to appear after ${c.startId} and before ${c.checkboxId}`
+    );
+  }
+});

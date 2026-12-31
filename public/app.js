@@ -1,4 +1,4 @@
-import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js?v=2';
+import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js?v=3';
 import { renderYardMap } from './map.js';
 import { createDataClient } from './dataClient.js';
 
@@ -519,11 +519,9 @@ function showGate(step = 'pin') {
   if (state.gateStep === 'apt') {
     pinForm.classList.add('hidden');
     aptForm.classList.remove('hidden');
-    document.getElementById('gateAptSelect').focus();
   } else {
     aptForm.classList.add('hidden');
     pinForm.classList.remove('hidden');
-    document.getElementById('pinInput').focus();
   }
 }
 
@@ -672,8 +670,15 @@ function renderBookTab() {
     strip.className = 'availability-strip availability-strip-free';
     strip.innerHTML = `${ICONS.check}<span>${dict.statusFreeCount(freeSpots.length)}</span>`;
   } else {
-    strip.className = 'availability-strip availability-strip-none';
-    strip.innerHTML = `${ICONS.clock}<span>${dict.statusNoFree}</span>`;
+    strip.className = 'availability-strip availability-strip-none-wrap';
+    strip.innerHTML = `
+      <button type="button" class="availability-strip-btn" id="availabilityAskBtn">
+        ${ICONS.clock}
+        <span class="availability-strip-btn-text">${dict.statusNoFree}</span>
+        <span class="availability-strip-arrow" aria-hidden="true">→</span>
+      </button>
+    `;
+    document.getElementById('availabilityAskBtn').addEventListener('click', openRequestModal);
   }
 
   // 2. Free spots list
@@ -1636,10 +1641,9 @@ function openModal(title, bodyHtml) {
     btn.addEventListener('click', closeModal);
   });
 
-  // Move focus into dialog safely
-  const firstInput = card.querySelector('input:not([type="hidden"]), select, textarea, button:not(.modal-close)');
-  if (firstInput) firstInput.focus();
-  else card.focus();
+  // Move focus to the dialog container so keyboard/screen-reader focus enters
+  // cleanly without triggering native <select> dropdowns or keyboards on mobile.
+  card.focus({ preventScroll: true });
 }
 
 function closeModal() {

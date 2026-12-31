@@ -1020,6 +1020,57 @@ button {
   color: var(--text-secondary);
 }
 
+.availability-strip-none-wrap {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.availability-strip-btn {
+  width: 100%;
+  min-height: 52px;
+  padding: 12px 14px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--primary);
+  background: var(--primary-soft);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.08s ease;
+}
+
+.availability-strip-btn:hover {
+  background: #d2f1ec;
+  border-color: var(--primary-hover);
+}
+
+.availability-strip-btn:active {
+  transform: scale(0.99);
+}
+
+.availability-strip-btn .inline-icon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.availability-strip-btn-text {
+  flex: 1;
+}
+
+.availability-strip-arrow {
+  color: var(--primary);
+  font-size: 18px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
 /* Mobile 2-Segment View Switcher */
 .view-switcher {
   display: grid;

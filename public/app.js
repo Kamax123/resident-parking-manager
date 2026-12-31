@@ -1,4 +1,4 @@
-import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js';
+import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js?v=2';
 import { renderYardMap } from './map.js';
 import { createDataClient } from './dataClient.js';
 
@@ -1704,6 +1704,10 @@ function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayC
       }
     } else if (!endDateEl.value || endDateEl.value <= startDateEl.value) {
       endDateEl.value = addDaysToDateStr(startDateEl.value, 1);
+      // If start was late evening and end was clamped to 23:59, default to next morning (09:00)
+      if (endTimeEl.value === '23:59') {
+        endTimeEl.value = '09:00';
+      }
     }
     if (fireChange && onChange) onChange();
   };
@@ -1713,7 +1717,11 @@ function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayC
   startDateEl.addEventListener('change', () => {
     if (!multiDayCheckbox.checked) {
       endDateEl.value = startDateEl.value;
-    } else if (!endDateEl.value || endDateEl.value < startDateEl.value) {
+    } else if (
+      !endDateEl.value ||
+      endDateEl.value < startDateEl.value ||
+      (endDateEl.value === startDateEl.value && TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value))
+    ) {
       endDateEl.value = addDaysToDateStr(startDateEl.value, 1);
     }
     if (onChange) onChange();
@@ -1728,6 +1736,12 @@ function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayC
   });
 
   endDateEl.addEventListener('change', () => {
+    if (endDateEl.value < startDateEl.value) {
+      endDateEl.value = startDateEl.value;
+    }
+    if (endDateEl.value === startDateEl.value && TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
+      endTimeEl.value = nextSlotAfter(startTimeEl.value, 2);
+    }
     if (onChange) onChange();
   });
   endTimeEl.addEventListener('change', () => {

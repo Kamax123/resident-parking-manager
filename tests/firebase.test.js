@@ -35,6 +35,11 @@ test('Firebase Spark configuration enforces privacy, zero analytics, no Cloud Fu
   assert.ok(headerMap['content-security-policy'], 'CSP must be set');
   assert.doesNotMatch(headerMap['content-security-policy'], /google-analytics|googletagmanager/i);
 
+  const jsHeaders = firebaseJson.hosting.headers.find((h) => h.source === '/*.js')?.headers || [];
+  const cssHeaders = firebaseJson.hosting.headers.find((h) => h.source === '/*.css')?.headers || [];
+  assert.ok(jsHeaders.some((h) => h.key === 'Cache-Control' && h.value === 'no-cache'));
+  assert.ok(cssHeaders.some((h) => h.key === 'Cache-Control' && h.value === 'no-cache'));
+
   const robots = fs.readFileSync(path.join(ROOT_DIR, 'public/robots.txt'), 'utf8');
   assert.match(robots, /Disallow:\s*\//);
 

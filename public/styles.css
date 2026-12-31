@@ -989,6 +989,29 @@ button {
   grid-column: 1 / -1;
 }
 
+.filter-inputs.is-multiday,
+.date-time-group.is-multiday,
+.field-row-date-time {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 12px 10px;
+}
+
+.filter-inputs.is-multiday .filter-date-field,
+.date-time-group.is-multiday .date-time-date-field {
+  grid-column: auto;
+}
+
+.date-time-group {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 10px;
+}
+
+.date-time-date-field {
+  grid-column: 1 / -1;
+}
+
 .filter-overnight-row {
   margin-top: 12px;
 }
@@ -1140,6 +1163,9 @@ button {
   }
   .filter-inputs {
     grid-template-columns: 1.3fr 1fr 1fr;
+  }
+  .filter-inputs.is-multiday {
+    grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
   }
   .filter-date-field {
     grid-column: auto;

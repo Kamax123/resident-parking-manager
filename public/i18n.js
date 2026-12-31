@@ -190,6 +190,7 @@ export const DICT = {
 
     fieldSpot: 'Autopaikka',
     fieldDate: 'Päivä',
+    fieldStartDate: 'Alkamispäivä',
     fieldStart: 'Alkaa',
     fieldEnd: 'Päättyy',
     fieldEndDate: 'Päättymispäivä',
@@ -487,6 +488,7 @@ export const DICT = {
 
     fieldSpot: 'Parking spot',
     fieldDate: 'Date',
+    fieldStartDate: 'Start date',
     fieldStart: 'From',
     fieldEnd: 'To',
     fieldEndDate: 'End date',

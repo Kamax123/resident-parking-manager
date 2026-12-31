@@ -1,4 +1,4 @@
-import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js?v=3';
+import { DICT, formatRange, isToday, getDayKey, formatDayHeading } from './i18n.js';
 import { renderYardMap } from './map.js';
 import { createDataClient } from './dataClient.js';
 
@@ -9,6 +9,7 @@ const STORAGE = {
 };
 
 let dataClient = null;
+let filterDateCtrl = null;
 
 const state = {
   lang: localStorage.getItem(STORAGE.lang) === 'en' ? 'en' : 'fi',
@@ -281,9 +282,13 @@ function initQueryWindowPreset(preset) {
   document.getElementById('filterDate').value = startDateStr;
   document.getElementById('filterEndDate').value = endDateStr;
   document.getElementById('filterOvernight').checked = isMulti;
-  document.getElementById('filterEndDateWrap').classList.toggle('hidden', !isMulti);
   populateTimeSelect(document.getElementById('filterStart'), toTimeInputValue(start));
   populateTimeSelect(document.getElementById('filterEnd'), toTimeInputValue(end));
+  if (filterDateCtrl) {
+    filterDateCtrl.sync();
+  } else {
+    document.getElementById('filterEndDateWrap').classList.toggle('hidden', !isMulti);
+  }
   syncPresetChipStyles();
 }
 
@@ -423,7 +428,8 @@ function renderStaticLabels() {
   document.getElementById('chipToday').textContent = dict.chipToday;
   document.getElementById('chipTomorrow').textContent = dict.chipTomorrow;
   document.getElementById('chipWeekend').textContent = dict.chipWeekend;
-  document.getElementById('filterDateLabel').textContent = dict.filterDate;
+  const isFilterMulti = document.getElementById('filterOvernight').checked;
+  document.getElementById('filterDateLabel').textContent = isFilterMulti ? dict.fieldStartDate : dict.filterDate;
   document.getElementById('filterStartLabel').textContent = dict.filterStart;
   document.getElementById('filterEndLabel').textContent = dict.filterEnd;
   document.getElementById('filterOvernightLabel').textContent = dict.bookOvernightToggle;
@@ -1696,11 +1702,41 @@ function countAutoAssignableSpots(startMs, endMs) {
   return spotIds.size;
 }
 
-/* Wire same-day-simple + overnight/multi-day checkbox toggle */
-function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayCheckbox, startTimeEl, endTimeEl, onChange, skipInitialCallback = false }) {
+/* Wire same-day-simple + overnight/multi-day checkbox toggle (moves "To" next to "End date") */
+function wireMultiDayDateInputs({
+  startGroupEl,
+  startDateLabelEl = null,
+  startDateEl,
+  endDateWrap,
+  endDateEl,
+  multiDayCheckbox,
+  startTimeEl,
+  endTimeEl,
+  onChange,
+  skipInitialCallback = false,
+}) {
+  const endTimeField = endTimeEl.closest('.field');
+
   const syncEndDateVisibility = (fireChange = true) => {
+    const dict = t();
     const isMulti = multiDayCheckbox.checked;
+    if (startGroupEl) startGroupEl.classList.toggle('is-multiday', isMulti);
     endDateWrap.classList.toggle('hidden', !isMulti);
+
+    if (endTimeField) {
+      if (isMulti) {
+        if (endTimeField.parentElement !== endDateWrap) {
+          endDateWrap.appendChild(endTimeField);
+        }
+      } else if (startGroupEl && endTimeField.parentElement !== startGroupEl) {
+        startGroupEl.appendChild(endTimeField);
+      }
+    }
+
+    if (startDateLabelEl) {
+      startDateLabelEl.textContent = isMulti ? dict.fieldStartDate : dict.fieldDate;
+    }
+
     if (!isMulti) {
       endDateEl.value = startDateEl.value;
       if (TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
@@ -1753,6 +1789,7 @@ function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayC
   });
 
   syncEndDateVisibility(!skipInitialCallback);
+  return { sync: () => syncEndDateVisibility(false) };
 }
 
 function openRequestModal() {
@@ -1771,12 +1808,11 @@ function openRequestModal() {
           <button type="button" class="chip" data-req-preset="weekend">${dict.chipWeekend}</button>
         </div>
 
-        <div class="field">
-          <label for="reqDate">${dict.fieldDate}</label>
-          <input type="date" id="reqDate" value="${toDateInputValue(s)}" required />
-        </div>
-
-        <div class="field-row-2">
+        <div class="date-time-group" id="reqStartGroup">
+          <div class="field date-time-date-field">
+            <label for="reqDate" id="reqDateLabel">${initMulti ? dict.fieldStartDate : dict.fieldDate}</label>
+            <input type="date" id="reqDate" value="${toDateInputValue(s)}" required />
+          </div>
           <div class="field">
             <label for="reqStart">${dict.fieldStart}</label>
             <select id="reqStart" required></select>
@@ -1792,9 +1828,11 @@ function openRequestModal() {
           <span>${dict.multiDayToggle}</span>
         </label>
 
-        <div class="field ${initMulti ? '' : 'hidden'}" id="reqEndDateWrap">
-          <label for="reqEndDate">${dict.fieldEndDate}</label>
-          <input type="date" id="reqEndDate" value="${toDateInputValue(e)}" required />
+        <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="reqEndDateWrap">
+          <div class="field">
+            <label for="reqEndDate">${dict.fieldEndDate}</label>
+            <input type="date" id="reqEndDate" value="${toDateInputValue(e)}" required />
+          </div>
         </div>
 
         <div class="field">
@@ -1816,6 +1854,8 @@ function openRequestModal() {
     `
   );
 
+  const reqStartGroup = document.getElementById('reqStartGroup');
+  const reqDateLabel = document.getElementById('reqDateLabel');
   const reqDateEl = document.getElementById('reqDate');
   const reqEndDateEl = document.getElementById('reqEndDate');
   const reqEndDateWrap = document.getElementById('reqEndDateWrap');
@@ -1864,7 +1904,9 @@ function openRequestModal() {
     }
   };
 
-  wireMultiDayDateInputs({
+  const reqDateCtrl = wireMultiDayDateInputs({
+    startGroupEl: reqStartGroup,
+    startDateLabelEl: reqDateLabel,
     startDateEl: reqDateEl,
     endDateWrap: reqEndDateWrap,
     endDateEl: reqEndDateEl,
@@ -1884,7 +1926,7 @@ function openRequestModal() {
       reqEndEl.value = toTimeInputValue(end);
       const isMulti = toDateInputValue(start) !== toDateInputValue(end);
       reqMultiDay.checked = isMulti;
-      reqEndDateWrap.classList.toggle('hidden', !isMulti);
+      reqDateCtrl.sync();
       document.querySelectorAll('#reqQuickChips .chip').forEach((c) => c.classList.toggle('active', c === btn));
       updatePreview();
     });
@@ -1980,12 +2022,11 @@ function openAvailabilityModal(preselectedSpotId = null) {
           <button type="button" class="chip" data-avail-preset="weekend">${dict.chipWeekend}</button>
         </div>
 
-        <div class="field">
-          <label for="availStartDate">${dict.fieldDate}</label>
-          <input type="date" id="availStartDate" value="${toDateInputValue(s)}" required />
-        </div>
-
-        <div class="field-row-2">
+        <div class="date-time-group" id="availStartGroup">
+          <div class="field date-time-date-field">
+            <label for="availStartDate" id="availStartDateLabel">${initMulti ? dict.fieldStartDate : dict.fieldDate}</label>
+            <input type="date" id="availStartDate" value="${toDateInputValue(s)}" required />
+          </div>
           <div class="field">
             <label for="availStartTime">${dict.fieldStart}</label>
             <select id="availStartTime" required></select>
@@ -2001,9 +2042,11 @@ function openAvailabilityModal(preselectedSpotId = null) {
           <span>${dict.multiDayToggle}</span>
         </label>
 
-        <div class="field ${initMulti ? '' : 'hidden'}" id="availEndDateWrap">
-          <label for="availEndDate">${dict.fieldEndDate}</label>
-          <input type="date" id="availEndDate" value="${toDateInputValue(e)}" required />
+        <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="availEndDateWrap">
+          <div class="field">
+            <label for="availEndDate">${dict.fieldEndDate}</label>
+            <input type="date" id="availEndDate" value="${toDateInputValue(e)}" required />
+          </div>
         </div>
 
         <div class="field">
@@ -2019,6 +2062,8 @@ function openAvailabilityModal(preselectedSpotId = null) {
   );
 
   populateSpotSelect(document.getElementById('availSpot'), ownedSpots, defaultSpot);
+  const availStartGroup = document.getElementById('availStartGroup');
+  const availStartDateLabel = document.getElementById('availStartDateLabel');
   const startDateEl = document.getElementById('availStartDate');
   const endDateEl = document.getElementById('availEndDate');
   const endDateWrap = document.getElementById('availEndDateWrap');
@@ -2028,7 +2073,9 @@ function openAvailabilityModal(preselectedSpotId = null) {
   populateTimeSelect(startTimeEl, toTimeInputValue(s));
   populateTimeSelect(endTimeEl, toTimeInputValue(e));
 
-  wireMultiDayDateInputs({
+  const availDateCtrl = wireMultiDayDateInputs({
+    startGroupEl: availStartGroup,
+    startDateLabelEl: availStartDateLabel,
     startDateEl,
     endDateWrap,
     endDateEl,
@@ -2047,7 +2094,7 @@ function openAvailabilityModal(preselectedSpotId = null) {
       endTimeEl.value = toTimeInputValue(end);
       const isMulti = toDateInputValue(start) !== toDateInputValue(end);
       multiDay.checked = isMulti;
-      endDateWrap.classList.toggle('hidden', !isMulti);
+      availDateCtrl.sync();
       document.querySelectorAll('#availQuickChips .chip').forEach((c) => c.classList.toggle('active', c === btn));
     });
   });
@@ -2160,12 +2207,11 @@ function openReserveModal(spotId, availWindow = null) {
         ${freeChipsHtml}
         ${bookedChipsHtml}
 
-        <div class="field">
-          <label for="resStartDate">${dict.fieldDate}</label>
-          <input type="date" id="resStartDate" value="${toDateInputValue(s)}" required />
-        </div>
-
-        <div class="field-row-2">
+        <div class="date-time-group" id="resStartGroup">
+          <div class="field date-time-date-field">
+            <label for="resStartDate" id="resStartDateLabel">${initMulti ? dict.fieldStartDate : dict.fieldDate}</label>
+            <input type="date" id="resStartDate" value="${toDateInputValue(s)}" required />
+          </div>
           <div class="field">
             <label for="resStartTime">${dict.fieldStart}</label>
             <select id="resStartTime" required></select>
@@ -2181,9 +2227,11 @@ function openReserveModal(spotId, availWindow = null) {
           <span>${dict.bookOvernightToggle}</span>
         </label>
 
-        <div class="field ${initMulti ? '' : 'hidden'}" id="resEndDateWrap">
-          <label for="resEndDate">${dict.fieldEndDate}</label>
-          <input type="date" id="resEndDate" value="${toDateInputValue(e)}" required />
+        <div class="field-row-date-time ${initMulti ? '' : 'hidden'}" id="resEndDateWrap">
+          <div class="field">
+            <label for="resEndDate">${dict.fieldEndDate}</label>
+            <input type="date" id="resEndDate" value="${toDateInputValue(e)}" required />
+          </div>
         </div>
 
         <p class="field-hint">${dict.reservePartialHint}</p>
@@ -2199,6 +2247,8 @@ function openReserveModal(spotId, availWindow = null) {
     `
   );
 
+  const resStartGroup = document.getElementById('resStartGroup');
+  const resStartDateLabel = document.getElementById('resStartDateLabel');
   const resStartDateEl = document.getElementById('resStartDate');
   const resEndDateEl = document.getElementById('resEndDate');
   const resEndDateWrap = document.getElementById('resEndDateWrap');
@@ -2208,7 +2258,9 @@ function openReserveModal(spotId, availWindow = null) {
   populateTimeSelect(resStartTimeEl, toTimeInputValue(s));
   populateTimeSelect(resEndTimeEl, toTimeInputValue(e));
 
-  wireMultiDayDateInputs({
+  const resDateCtrl = wireMultiDayDateInputs({
+    startGroupEl: resStartGroup,
+    startDateLabelEl: resStartDateLabel,
     startDateEl: resStartDateEl,
     endDateWrap: resEndDateWrap,
     endDateEl: resEndDateEl,
@@ -2229,7 +2281,7 @@ function openReserveModal(spotId, availWindow = null) {
       resEndTimeEl.value = toTimeInputValue(segE);
       const isMulti = toDateInputValue(segS) !== toDateInputValue(segE);
       resMultiDay.checked = isMulti;
-      resEndDateWrap.classList.toggle('hidden', !isMulti);
+      resDateCtrl.sync();
     });
   });
 
@@ -2636,7 +2688,9 @@ function wireEvents() {
     }
   };
 
-  wireMultiDayDateInputs({
+  filterDateCtrl = wireMultiDayDateInputs({
+    startGroupEl: document.getElementById('filterInputs'),
+    startDateLabelEl: document.getElementById('filterDateLabel'),
     startDateEl: filterDateEl,
     endDateWrap: filterEndDateWrap,
     endDateEl: filterEndDateEl,

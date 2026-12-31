@@ -989,6 +989,14 @@ button {
   grid-column: 1 / -1;
 }
 
+.filter-overnight-row {
+  margin-top: 12px;
+}
+
+.filter-end-date-wrap {
+  margin-top: 10px;
+}
+
 .availability-strip {
   margin-top: 14px;
   padding: 12px 14px;

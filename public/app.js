@@ -221,6 +221,13 @@ function toDateInputValue(d) {
   return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 }
 
+function addDaysToDateStr(dateStr, days = 1) {
+  if (!dateStr) return dateStr;
+  const [y, m, d] = dateStr.split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return dateStr;
+  return toDateInputValue(new Date(y, m - 1, d + days));
+}
+
 function toTimeInputValue(d) {
   return snapToSlot(d);
 }
@@ -262,12 +269,19 @@ function getPresetRange(preset, multiDayWeekend = false) {
 
 function initQueryWindowPreset(preset) {
   state.activePreset = preset;
-  const { start, end } = getPresetRange(preset, false);
+  const { start, end } = getPresetRange(preset, preset === 'weekend');
 
   state.queryStartMs = start.getTime();
   state.queryEndMs = end.getTime();
 
-  document.getElementById('filterDate').value = toDateInputValue(start);
+  const startDateStr = toDateInputValue(start);
+  const endDateStr = toDateInputValue(end);
+  const isMulti = startDateStr !== endDateStr;
+
+  document.getElementById('filterDate').value = startDateStr;
+  document.getElementById('filterEndDate').value = endDateStr;
+  document.getElementById('filterOvernight').checked = isMulti;
+  document.getElementById('filterEndDateWrap').classList.toggle('hidden', !isMulti);
   populateTimeSelect(document.getElementById('filterStart'), toTimeInputValue(start));
   populateTimeSelect(document.getElementById('filterEnd'), toTimeInputValue(end));
   syncPresetChipStyles();
@@ -412,6 +426,8 @@ function renderStaticLabels() {
   document.getElementById('filterDateLabel').textContent = dict.filterDate;
   document.getElementById('filterStartLabel').textContent = dict.filterStart;
   document.getElementById('filterEndLabel').textContent = dict.filterEnd;
+  document.getElementById('filterOvernightLabel').textContent = dict.bookOvernightToggle;
+  document.getElementById('filterEndDateLabel').textContent = dict.fieldEndDate;
   document.getElementById('bookViewSwitcher').setAttribute('aria-label', dict.viewSwitcherAria);
   document.getElementById('viewListLabel').textContent = dict.viewList;
   document.getElementById('viewMapLabel').textContent = dict.viewMap;
@@ -1676,24 +1692,29 @@ function countAutoAssignableSpots(startMs, endMs) {
   return spotIds.size;
 }
 
-/* Wire same-day-simple + multi-day checkbox toggle inside modals */
-function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayCheckbox, startTimeEl, endTimeEl, onChange }) {
-  const syncEndDateVisibility = () => {
+/* Wire same-day-simple + overnight/multi-day checkbox toggle */
+function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayCheckbox, startTimeEl, endTimeEl, onChange, skipInitialCallback = false }) {
+  const syncEndDateVisibility = (fireChange = true) => {
     const isMulti = multiDayCheckbox.checked;
     endDateWrap.classList.toggle('hidden', !isMulti);
     if (!isMulti) {
       endDateEl.value = startDateEl.value;
-    } else if (endDateEl.value < startDateEl.value) {
-      endDateEl.value = startDateEl.value;
+      if (TIME_SLOTS.indexOf(startTimeEl.value) >= TIME_SLOTS.indexOf(endTimeEl.value)) {
+        endTimeEl.value = nextSlotAfter(startTimeEl.value, 2);
+      }
+    } else if (!endDateEl.value || endDateEl.value <= startDateEl.value) {
+      endDateEl.value = addDaysToDateStr(startDateEl.value, 1);
     }
-    if (onChange) onChange();
+    if (fireChange && onChange) onChange();
   };
 
-  multiDayCheckbox.addEventListener('change', syncEndDateVisibility);
+  multiDayCheckbox.addEventListener('change', () => syncEndDateVisibility(true));
 
   startDateEl.addEventListener('change', () => {
-    if (!multiDayCheckbox.checked || endDateEl.value < startDateEl.value) {
+    if (!multiDayCheckbox.checked) {
       endDateEl.value = startDateEl.value;
+    } else if (!endDateEl.value || endDateEl.value < startDateEl.value) {
+      endDateEl.value = addDaysToDateStr(startDateEl.value, 1);
     }
     if (onChange) onChange();
   });
@@ -1713,7 +1734,7 @@ function wireMultiDayDateInputs({ startDateEl, endDateWrap, endDateEl, multiDayC
     if (onChange) onChange();
   });
 
-  syncEndDateVisibility();
+  syncEndDateVisibility(!skipInitialCallback);
 }
 
 function openRequestModal() {
@@ -2139,7 +2160,7 @@ function openReserveModal(spotId, availWindow = null) {
 
         <label class="checkbox-row" for="resMultiDay">
           <input type="checkbox" id="resMultiDay" ${initMulti ? 'checked' : ''} />
-          <span>${dict.multiDayToggle}</span>
+          <span>${dict.bookOvernightToggle}</span>
         </label>
 
         <div class="field ${initMulti ? '' : 'hidden'}" id="resEndDateWrap">
@@ -2576,17 +2597,18 @@ function wireEvents() {
     });
   });
 
-  // Manual date/time filter inputs with automatic end-time bump
+  // Manual date/time filter inputs with overnight/multi-day support
   const filterDateEl = document.getElementById('filterDate');
+  const filterEndDateEl = document.getElementById('filterEndDate');
+  const filterEndDateWrap = document.getElementById('filterEndDateWrap');
+  const filterOvernightEl = document.getElementById('filterOvernight');
   const filterStartEl = document.getElementById('filterStart');
   const filterEndEl = document.getElementById('filterEnd');
 
-  const onFilterChange = (sourceId) => {
-    if (sourceId === 'filterStart' && TIME_SLOTS.indexOf(filterStartEl.value) >= TIME_SLOTS.indexOf(filterEndEl.value)) {
-      filterEndEl.value = nextSlotAfter(filterStartEl.value, 2);
-    }
+  const onFilterChange = () => {
+    const effEndDate = filterOvernightEl.checked ? filterEndDateEl.value : filterDateEl.value;
     const startMs = parseLocalDateTime(filterDateEl.value, filterStartEl.value);
-    const endMs = parseLocalDateTime(filterDateEl.value, filterEndEl.value);
+    const endMs = parseLocalDateTime(effEndDate, filterEndEl.value);
     if (Number.isFinite(startMs) && Number.isFinite(endMs) && endMs > startMs) {
       state.queryStartMs = startMs;
       state.queryEndMs = endMs;
@@ -2595,9 +2617,17 @@ function wireEvents() {
       refreshAll();
     }
   };
-  filterDateEl.addEventListener('change', () => onFilterChange('filterDate'));
-  filterStartEl.addEventListener('change', () => onFilterChange('filterStart'));
-  filterEndEl.addEventListener('change', () => onFilterChange('filterEnd'));
+
+  wireMultiDayDateInputs({
+    startDateEl: filterDateEl,
+    endDateWrap: filterEndDateWrap,
+    endDateEl: filterEndDateEl,
+    multiDayCheckbox: filterOvernightEl,
+    startTimeEl: filterStartEl,
+    endTimeEl: filterEndEl,
+    onChange: onFilterChange,
+    skipInitialCallback: true,
+  });
 
   function populateGateStep2(apartments, spots) {
     const aptSel = document.getElementById('gateAptSelect');
